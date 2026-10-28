@@ -23,4 +23,4 @@ so orientation and channel order are correct as received over Syphon.
 | Window in background (after fix) | 60.0 | 1.28 ms | 0.28 ms | 0.85 ms | 0.15 ms |
 | Window minimized | 60.0 | 0.20 ms | 0.16 ms | 0 (skipped) | 0.13 ms |
 
-Not yet measured in Resolume itself.
+Resolume Arena receives the output correctly (owner check, 2026-10-28). No frame-rate numbers taken inside Resolume.
