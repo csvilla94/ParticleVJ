@@ -1,0 +1,220 @@
+name: ParticleVJ
+
+options:
+  bundleIdPrefix: com.particlevj
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    # Sign to run locally; no team needed on either laptop.
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+
+targets:
+  # Syphon-Framework (git submodule), built from its sources with the settings of its
+  # own Xcode project. XcodeGen can't parse that project's deployment target, so it is
+  # not referenced directly. Vendor warnings are inhibited: third-party code we don't edit.
+  Syphon:
+    type: framework
+    platform: macOS
+    sources:
+      - path: Vendor/Syphon-Framework/SyphonCFMessageReceiver.m
+      - path: Vendor/Syphon-Framework/SyphonCFMessageSender.m
+      - path: Vendor/Syphon-Framework/SyphonCGL.c
+      - path: Vendor/Syphon-Framework/SyphonClient.m
+      - path: Vendor/Syphon-Framework/SyphonClientBase.m
+      - path: Vendor/Syphon-Framework/SyphonClientConnectionManager.m
+      - path: Vendor/Syphon-Framework/SyphonDispatch.c
+      - path: Vendor/Syphon-Framework/SyphonGLShader.m
+      - path: Vendor/Syphon-Framework/SyphonGLVertices.m
+      - path: Vendor/Syphon-Framework/SyphonIOSurfaceImageCore.m
+      - path: Vendor/Syphon-Framework/SyphonIOSurfaceImageLegacy.m
+      - path: Vendor/Syphon-Framework/SyphonImage.m
+      - path: Vendor/Syphon-Framework/SyphonImageBase.m
+      - path: Vendor/Syphon-Framework/SyphonMessageQueue.m
+      - path: Vendor/Syphon-Framework/SyphonMessageReceiver.m
+      - path: Vendor/Syphon-Framework/SyphonMessageSender.m
+      - path: Vendor/Syphon-Framework/SyphonMessaging.m
+      - path: Vendor/Syphon-Framework/SyphonMetalClient.m
+      - path: Vendor/Syphon-Framework/SyphonMetalServer.m
+      - path: Vendor/Syphon-Framework/SyphonMetalShaders.metal
+      - path: Vendor/Syphon-Framework/SyphonOpenGLClient.m
+      - path: Vendor/Syphon-Framework/SyphonOpenGLFunctions.c
+      - path: Vendor/Syphon-Framework/SyphonOpenGLImage.m
+      - path: Vendor/Syphon-Framework/SyphonOpenGLServer.m
+      - path: Vendor/Syphon-Framework/SyphonPrivate.m
+      - path: Vendor/Syphon-Framework/SyphonServer.m
+      - path: Vendor/Syphon-Framework/SyphonServerBase.m
+      - path: Vendor/Syphon-Framework/SyphonServerConnectionManager.m
+      - path: Vendor/Syphon-Framework/SyphonServerDirectory.m
+      - path: Vendor/Syphon-Framework/SyphonServerGLShader.m
+      - path: Vendor/Syphon-Framework/SyphonServerGLVertices.m
+      - path: Vendor/Syphon-Framework/SyphonServerRendererCoreGL.m
+      - path: Vendor/Syphon-Framework/SyphonServerRendererGL.m
+      - path: Vendor/Syphon-Framework/SyphonServerRendererLegacyGL.m
+      - path: Vendor/Syphon-Framework/SyphonServerRendererMetal.m
+      - path: Vendor/Syphon-Framework/Syphon.h
+        headerVisibility: public
+      - path: Vendor/Syphon-Framework/SyphonCFMessageReceiver.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonCFMessageSender.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonCGL.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonClient.h
+        headerVisibility: public
+      - path: Vendor/Syphon-Framework/SyphonClientBase.h
+        headerVisibility: public
+      - path: Vendor/Syphon-Framework/SyphonClientConnectionManager.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonDispatch.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonGLShader.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonGLVertices.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonIOSurfaceImageCore.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonIOSurfaceImageLegacy.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonImage.h
+        headerVisibility: public
+      - path: Vendor/Syphon-Framework/SyphonImageBase.h
+        headerVisibility: public
+      - path: Vendor/Syphon-Framework/SyphonMessageQueue.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonMessageReceiver.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonMessageSender.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonMessaging.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonMetalClient.h
+        headerVisibility: public
+      - path: Vendor/Syphon-Framework/SyphonMetalServer.h
+        headerVisibility: public
+      - path: Vendor/Syphon-Framework/SyphonOpenGLClient.h
+        headerVisibility: public
+      - path: Vendor/Syphon-Framework/SyphonOpenGLFunctions.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonOpenGLImage.h
+        headerVisibility: public
+      - path: Vendor/Syphon-Framework/SyphonOpenGLServer.h
+        headerVisibility: public
+      - path: Vendor/Syphon-Framework/SyphonPrivate.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonServer.h
+        headerVisibility: public
+      - path: Vendor/Syphon-Framework/SyphonServerBase.h
+        headerVisibility: public
+      - path: Vendor/Syphon-Framework/SyphonServerConnectionManager.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonServerDirectory.h
+        headerVisibility: public
+      - path: Vendor/Syphon-Framework/SyphonServerGLShader.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonServerGLVertices.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonServerMetalTypes.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonServerRendererCoreGL.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonServerRendererGL.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonServerRendererLegacyGL.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonServerRendererMetal.h
+        headerVisibility: project
+      - path: Vendor/Syphon-Framework/SyphonSubclassing.h
+        headerVisibility: public
+    dependencies:
+      - sdk: Foundation.framework
+      - sdk: Metal.framework
+      - sdk: OpenGL.framework
+      - sdk: IOSurface.framework
+    settings:
+      base:
+        PRODUCT_NAME: Syphon
+        PRODUCT_BUNDLE_IDENTIFIER: info.v002.Syphon
+        INFOPLIST_FILE: Vendor/Syphon-Framework/Info.plist
+        MODULEMAP_FILE: Vendor/Syphon-Framework/Syphon.modulemap
+        DEFINES_MODULE: YES
+        GCC_PREFIX_HEADER: Vendor/Syphon-Framework/Syphon_Prefix.pch
+        GCC_PRECOMPILE_PREFIX_HEADER: YES
+        EXPORTED_SYMBOLS_FILE: $(SRCROOT)/Vendor/Syphon-Framework/Exported_Symbols.exp
+        GCC_PREPROCESSOR_DEFINITIONS: $(inherited) SYPHON_CORE_SHARE GL_SILENCE_DEPRECATION
+        CLANG_ENABLE_OBJC_ARC: YES
+        CLANG_ENABLE_OBJC_WEAK: YES
+        DYLIB_INSTALL_NAME_BASE: "@rpath"
+        DYLIB_COMPATIBILITY_VERSION: 1
+        DYLIB_CURRENT_VERSION: 1
+        FRAMEWORK_VERSION: A
+        GCC_WARN_INHIBIT_ALL_WARNINGS: YES
+        MTL_COMPILER_FLAGS: -w
+        SKIP_INSTALL: YES
+
+  ParticleVJ:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources
+      - path: Shaders
+    dependencies:
+      - target: Syphon
+        embed: true
+        codeSign: true
+      - sdk: Metal.framework
+      - sdk: QuartzCore.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.particlevj.ParticleVJ
+        PRODUCT_NAME: ParticleVJ
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.entertainment
+        INFOPLIST_KEY_NSPrincipalClass: NSApplication
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/App/BridgingHeader.h
+        HEADER_SEARCH_PATHS: $(SRCROOT)/Shaders
+        MTL_HEADER_SEARCH_PATHS: $(SRCROOT)/Shaders
+        MTL_FAST_MATH: YES
+        MTL_ENABLE_DEBUG_INFO[config=Debug]: INCLUDE_SOURCE
+        ENABLE_HARDENED_RUNTIME: NO
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/../Frameworks
+        GCC_TREAT_WARNINGS_AS_ERRORS: NO
+
+  ParticleVJTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: ParticleVJ
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.particlevj.ParticleVJTests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/ParticleVJ.app/Contents/MacOS/ParticleVJ
+        BUNDLE_LOADER: $(TEST_HOST)
+
+schemes:
+  ParticleVJ:
+    build:
+      targets:
+        ParticleVJ: all
+        ParticleVJTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - ParticleVJTests
+    profile:
+      config: Release
+    archive:
+      config: Release

@@ -1,0 +1,278 @@
+# Particle VJ Engine: Architecture & Plan
+
+**Target machine:** Apple Silicon Max chip, 64 GB+ unified memory
+**Frame rate:** 60 FPS preferred, adaptive fallback to 30
+**Output:** Syphon → Resolume, up to 3840×2160
+**Status:** Planning complete. Phase 1 is next and gets built in Claude Code (see `CLAUDE.md`).
+
+> **Reference videos:** these have **not** been analyzed. Claude can't watch YouTube. Before Phase 3 visual tuning, add 6–10 screenshots or short clips per reference video to `docs/references/`, with a note on what you like in each (density, motion, color, transitions). Until then, look decisions come from the written spec only.
+
+---
+
+## 1. Recommended architecture
+
+**Native Swift + Metal, with one GPU simulation feeding both the preview and Syphon.**
+
+| Layer | Choice | Why |
+|---|---|---|
+| Language | Swift (app), Metal Shading Language (GPU), a small Objective-C bridging header (Syphon) | Native, no runtime overhead, first-class Apple tooling |
+| UI | SwiftUI panels in an AppKit window | Fast to build; the UI never touches the render path directly |
+| Preview | `NSView` backed by `CAMetalLayer`, presented only when visible | Preview is a *consumer* of the output texture, not a second render |
+| Render loop | Dedicated high-priority render thread with its own frame clock | Keeps rendering and publishing Syphon when the window is hidden or minimized. A window-driven `MTKView` loop pauses when occluded |
+| Frames in flight | 3, gated by a semaphore; triple-buffered uniforms | CPU encodes frame N+1 while the GPU runs frame N |
+| Power | `ProcessInfo.beginActivity(.userInitiated, .latencyCritical, .idleSystemSleepDisabled)` | Stops App Nap and timer throttling mid-set |
+| Color | Accumulate in linear `rgba16Float` HDR → post → tonemap to `bgra8Unorm` output | Additive particles need headroom; bloom needs HDR; Syphon gets a standard 8-bit texture |
+| Video | `AVPlayer` + `AVPlayerItemVideoOutput` (IOSurface/Metal-compatible buffers) + `CVMetalTextureCache` | Hardware decode (VideoToolbox media engines, ProRes included on Max chips) with zero-copy textures |
+| A/V sync | Pull the video frame for the host time of the frame being rendered (`itemTime(forHostTime:)`) | Particles and source video stay locked |
+| Audio (Phase 2) | `AVAudioEngine` input tap → lock-free ring buffer → vDSP FFT on its own thread → atomic band snapshot | Render thread reads one small struct per frame and never waits |
+| Parameters | Central **Parameter Registry** from day one (id, range, default, unit, modulatable flag) | One source of truth for UI, presets, randomizer, mod matrix, MIDI/OSC |
+| Output | `SyphonMetalServer`, publishing on the same command buffer | One GPU blit into an IOSurface; no CPU readback |
+
+### Is Metal compute + Metal render the optimal approach? Yes.
+
+- **Unified memory:** particle buffers stay in GPU-private memory permanently. Nothing round-trips to the CPU.
+- **Zero-copy video:** decoded frames arrive as IOSurfaces that become Metal textures without a copy.
+- **One command buffer per frame:** analysis → simulation → render → post → Syphon blit, with no cross-API synchronization.
+- **Native Syphon:** `SyphonMetalServer` exists, so there's no OpenGL interop layer.
+- **Profiling:** Xcode GPU Frame Capture and Instruments' Metal System Trace show per-pass cost.
+- **CPU per frame:** encode ~10–20 commands and write one uniform struct. That's all.
+
+---
+
+## 2. Comparison: Metal vs. OpenGL/GLSL vs. openFrameworks
+
+| | **Metal (chosen)** | **OpenGL / GLSL** | **openFrameworks** |
+|---|---|---|---|
+| Compute shaders on macOS | Yes | **No.** macOS OpenGL stops at 4.1, which has no compute | **No.** Uses macOS OpenGL 4.1 |
+| Platform status | Apple's current GPU API | Deprecated since macOS 10.14, translated onto Metal | Active community, but GL backend on Mac |
+| GPU particle simulation | Compute kernels on structured buffers | Workarounds (transform feedback, float-texture ping-pong) | Same workarounds as GL |
+| Zero-copy video | `CVMetalTextureCache` | `CVOpenGLTextureCache` (deprecated) | `ofVideoPlayer`, usually copies |
+| Syphon | `SyphonMetalServer` | `SyphonOpenGLServer` | `ofxSyphon` (easiest of the three) |
+| Profiling | Excellent (Xcode, Instruments) | Limited | Limited |
+| Prototyping speed | Slower start | Medium | Fastest, huge addon library |
+| Verdict | Best ceiling for 2M+ particles at 4K | Ruled out | Great for sketching, wrong ceiling here |
+
+Also considered and excluded: Unity/Unreal particle systems (capable, but heavy runtimes and less control over latency and Syphon), Vulkan via MoltenVK (adds a translation layer with no benefit on Mac-only), TouchDesigner (excluded by spec).
+
+---
+
+## 3. Project structure
+
+The Xcode project is **generated from `project.yml` by XcodeGen**, so Claude Code edits a readable text file instead of the fragile `.xcodeproj`.
+
+```
+ParticleVJ/
+├── project.yml                 XcodeGen spec (targets, settings, shader build)
+├── CLAUDE.md                   Rules and context for Claude Code
+├── docs/
+│   ├── SPEC.md                 Your original project prompt
+│   ├── ARCHITECTURE.md         This file
+│   ├── HARDWARE.md             Exact chip/macOS, recorded on first run
+│   ├── BENCHMARKS.md           Results per milestone
+│   └── references/             Screenshots/clips from reference videos
+├── Vendor/
+│   └── Syphon-Framework/       git submodule
+├── Sources/
+│   ├── App/        ParticleVJApp.swift, AppState.swift, BridgingHeader.h
+│   ├── Engine/     GPUContext, RenderLoop, FrameClock, Renderer, PerfMonitor
+│   ├── Params/     Parameter, ParameterRegistry, ParamSnapshot
+│   ├── Video/      VideoSource (protocol), FileVideoSource, CameraVideoSource
+│   ├── Particles/  ParticleSystem, ParticleModes
+│   ├── PostFX/     TonemapPass (P1), TrailsPass, BloomPass (P3)
+│   ├── Color/      Palette (gradient LUT), HalloweenPalettes
+│   ├── Output/     SyphonOutput
+│   ├── Audio/      (P2) AudioInput, FFTAnalyzer, BandFollower, ModMatrix
+│   ├── Presets/    (P4) Preset, PresetStore, PresetMorph
+│   └── UI/         MainView, SourcePanel, ParamPanel, StatusBar, PreviewView
+├── Shaders/
+│   ├── ShaderTypes.h           Structs shared by Swift and Metal
+│   ├── Particles.metal         init + simulate kernels
+│   ├── ParticleRender.metal    point / quad vertex + fragment
+│   ├── Post.metal              tonemap, trails, bloom
+│   └── Noise.metal             (P3) simplex / curl noise
+└── Tests/
+    ├── ParameterRegistryTests.swift
+    ├── BandFollowerTests.swift (P2)
+    └── BenchmarkRunner         headless sweep → CSV
+```
+
+---
+
+## 4. Pipeline diagram
+
+```mermaid
+flowchart LR
+  subgraph CPU["CPU (threads never block the render thread)"]
+    VF[Video file / camera] --> DEC[AVFoundation + VideoToolbox<br/>hardware decode]
+    AU[Audio device / system tap] --> RING[Lock-free ring buffer]
+    RING --> FFT[vDSP FFT → 3 bands<br/>→ envelopes]
+    UI[SwiftUI controls] --> REG[Parameter registry]
+    FFT --> MOD[Mod matrix]
+    REG --> MOD
+    MOD --> SNAP[Per-frame param snapshot<br/>→ uniform buffer]
+  end
+  DEC -->|IOSurface, zero copy| VT[Video texture]
+  subgraph GPU["GPU (one command buffer per frame)"]
+    VT --> ANA[Analysis: downsample,<br/>luminance, optional flow]
+    ANA --> SIM[Compute: simulate particles]
+    SNAP --> SIM
+    SIM <--> BUF[(Particle buffer<br/>GPU-private)]
+    BUF --> DRAW[Render points / quads<br/>additive → HDR rgba16F]
+    DRAW --> TR[Trails feedback]
+    TR --> BL[Bloom]
+    BL --> TM[Palette + tonemap<br/>→ output texture]
+  end
+  TM -->|GPU blit to IOSurface| SY[SyphonMetalServer → Resolume]
+  TM -->|only when visible| PV[Preview layer]
+```
+
+---
+
+## 5. GPU particle system design
+
+**Memory layout (48 bytes per particle):**
+
+```
+float4 posLife   // xyz position, w = life / bind factor
+float4 velSeed   // xyz velocity, w = random seed (as float bits)
+float2 home      // target UV in the source frame
+half4  color     // current RGBA
+```
+
+- Allocate the maximum pool once (e.g. 4M particles = 192 MB). The **count slider just changes how many are simulated and drawn**, so changes are instant with no reallocation.
+- Update **in place**: each thread owns one particle and reads no neighbors, so particle ping-pong buffers aren't needed. Ping-pong is used only for feedback textures (trails).
+- **Particle count is independent of output resolution.** Sprite size is stored in normalized units and scaled by `outputHeight / 1080`, so a preset looks the same at 1080p and 4K.
+
+**Video → particles (Phase 1):**
+- Home positions: a jittered stratified grid over the aspect-fit video rect (avoids visible grid lines).
+- Each frame: sample the video at `home` from a mip level chosen by *sampling resolution* → color and luminance.
+- *Brightness/contrast threshold* controls visibility (fade, don't kill). *Fidelity* = spring stiffness toward home. *Displacement* = luminance-driven offset plus noise. *Color preservation* = mix between video color and palette LUT. *Opacity* is global alpha.
+
+**Better reconstruction (recommended, Phase 3): density follows light.** Particles that stay below threshold for several frames respawn at a brighter location, chosen on the GPU by testing a few random candidate UVs. The same particle budget then lands where the image actually is, which sharpens reconstruction far more than raw count.
+
+**Rendering:**
+- Phase 1: point primitives with `[[point_size]]`, soft round falloff in the fragment shader, additive blending into `rgba16Float`.
+- Phase 3: instanced velocity-stretched quads for streaks and motion blur.
+- **No sorting:** additive blending is order-independent. A "solid" look uses premultiplied soft alpha without sorting; weighted blended OIT is the fallback if artifacts show.
+
+**Later modes:**
+- **Disintegration (P3):** per-particle bind factor 0–1. A sweeping noise mask releases particles into turbulence or explosion; a spring lerp brings them back smoothly.
+- **Optical flow (P3):** pyramidal Lucas-Kanade in compute at ¼–⅛ resolution (~480×270), output to an `rg16Float` flow texture that particles sample. Expected cost is low single-digit ms, to be benchmarked. Apple Vision's optical-flow request is an alternative with higher quality but more latency; worth comparing.
+- **Curl noise (P3):** analytic curl of 3D simplex noise per particle is the main cost at 2M. Faster option: bake an animated low-res 3D vector field (e.g. 64³) per frame and sample it.
+- **Trails (P3):** feedback texture, optionally half-res: `out = prev × decay (+ slight zoom/rotate/displace) + current`.
+- **Bloom (P3):** dual-Kawase down/up chain starting at half res.
+- **Emitters (P3):** embers and bursts use a dead-list with atomic counters and indirect draw calls.
+
+**Where the cost goes:**
+
+| Cost driver | Scales with | Lever |
+|---|---|---|
+| Simulation | particle count × kernel complexity | Bake noise fields, simplify physics |
+| Rasterization | particle count × average sprite area (overdraw) | **Dominant at 4K.** Cap sprite size, adaptive count |
+| Post-processing | output resolution | Half-res trails and bloom, render scale |
+
+**Expectation, to be verified:** 1–2M small particles at 4K60 with simple physics is realistic on a Max chip. Large sprites and full-res post are what break the budget. **Resolume shares the same GPU**, so the target is ≤12 ms GPU per frame, not 16.7.
+
+**Benchmark mode:** a headless sweep over N ∈ {100k, 250k, 500k, 1M, 2M, 4M} × {1080p, 1440p, 4K} × sprite size {1, 3, 8 px}, logging per-pass GPU time to CSV. Results go in `docs/BENCHMARKS.md`.
+
+---
+
+## 6. Audio engine (Phase 2)
+
+- Input: any Core Audio device (your interface, or a loopback). System audio via Core Audio process taps (macOS 14.2+) removes the need for BlackHole.
+- FFT: 2048-point Hann window at 48 kHz, hop 512, vDSP.
+- Three bands with adjustable edges (defaults: 20–150 Hz, 150 Hz–2 kHz, 2–16 kHz).
+- Per band: gain, sensitivity, threshold, attack, release, smoothing, envelope follower, transient detection (spectral flux).
+- **Mod matrix:** a list of routes `{source band, target parameter, depth ±, curve (linear / exp / log / S), smoothing}`. Routes are summed per target, clamped to the parameter's range, and evaluated once per frame into the uniforms. Unlimited routes per band and per parameter.
+- Optional: onset/beat detection, and Ableton Link tempo sync (see §10).
+
+---
+
+## 7. Halloween presets
+
+Palettes are 256×1 gradient LUT textures, mapped by luminance, speed, life, or height, with an option to keep source colors.
+
+| Color | Hex |
+|---|---|
+| Pumpkin orange | `#FF7518` |
+| Deep purple | `#3B0A57` |
+| Toxic green | `#39FF14` |
+| Blood red | `#8A0303` |
+| Black | `#000000` |
+| Ghostly white | `#E8F1F2` |
+
+Preset set: **Embers** (rising, flickering orange), **Ghost Flow** (slow pale curl-noise drift), **Smoke Trails** (long decay feedback), **Pumpkin–Purple Pulse** (bass-driven palette swing), **Eerie Silhouette** (high threshold + edges, optional person-segmentation mask), **Beat Burst** (transient-triggered disintegration).
+
+---
+
+## 8. Interface
+
+Layout per spec: left (source, playback, mode, presets) · center (preview) · right (particles, physics, color, mod matrix, post) · bottom (meters, FPS, GPU ms, CPU ms, particle count, Syphon status such as "Publishing 3840×2160 @ 60 · 1 client").
+
+- Meters and stats refresh at ~30 Hz so SwiftUI never competes with rendering.
+- Every control binds to the Parameter Registry. No control talks to the renderer directly.
+
+---
+
+## 9. Syphon output
+
+- `SyphonMetalServer(name:device:)`, then `publishFrameTexture(_:on:imageRegion:flipped:)` on the frame's command buffer. A 4K BGRA frame is ~33 MB per blit, negligible on a Max chip's memory bandwidth.
+- Output size: 1920×1080, 2560×1440, 3840×2160, or custom. Target 30 or 60. Optional alpha. Configurable server name.
+- Keeps publishing with the preview hidden or minimized (render thread is independent of the window).
+- **Test in Resolume during Milestone 1.1:** image orientation, alpha behavior, and gamma, before any particle work.
+
+---
+
+## 10. Implementation plan
+
+Each milestone is roughly 1–2 Claude Code sessions. Each must build and pass its checks before the next starts.
+
+### Phase 1: Functional GPU MVP
+| Milestone | Deliverable | Done when |
+|---|---|---|
+| **1.1 Skeleton + Syphon** | XcodeGen project, Syphon submodule builds, window, render thread clears the output texture to an animated color, Syphon publishes | Resolume shows the moving color at 4K; still works with the window minimized |
+| **1.2 Video** | Open MP4/MOV, AVPlayer, zero-copy textures, video drawn to output, play/pause/seek/loop | 4K file plays smoothly in preview and Resolume |
+| **1.3 Particles** | 4M pool, init + simulate kernels, point rendering, HDR + tonemap | Video reconstructed from 1M particles |
+| **1.4 Controls + palettes** | Parameter Registry, right-panel sliders for all video-to-particle controls, basic Halloween palettes | Every slider visibly changes output in real time |
+| **1.5 Output + stats** | Resolution/FPS/name/alpha settings, FPS + GPU/CPU ms + count readouts | Switching to 1080p/1440p/4K works live |
+| **1.6 Benchmark + soak** | Benchmark sweep → CSV, 60-minute stability run | Results in `BENCHMARKS.md`, no drift or leaks |
+
+### Phase 2: Audio engine
+Device selection → FFT + 3 bands + band controls → meters → Parameter Registry routes → mod matrix UI.
+
+### Phase 3: Advanced visuals
+Curl-noise turbulence → disintegration → trails → bloom → optical flow → density-follows-light → emitters → Halloween preset pack. Reference screenshots are needed here.
+
+### Phase 4: Performance and workflow
+Preset save/load and morphing → randomizer → MIDI learn → adaptive quality governor → YouTube import → GPU profiling pass.
+
+---
+
+## 11. Biggest risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| **Resolume shares the GPU**, so a 16 ms particle frame drops both apps | Budget ≤12 ms GPU; adaptive governor lowers count before frame rate |
+| **Overdraw at 4K** from large sprites | Cap sprite size, half-res trails/bloom, render scale, count governor |
+| Render loop stalls when the window is hidden, or App Nap throttles timers | Dedicated render thread + activity assertion; minimize test in M1.1 |
+| UI and render threads racing on parameters | Immutable per-frame snapshot; render thread never locks against main |
+| Syphon orientation, alpha, or gamma wrong in Resolume | Verified in M1.1, before anything else is built on it |
+| Video decode stalls or A/V drift | Hardware codecs (ProRes/HEVC), host-time frame pulling, re-use last frame if none ready |
+| Thermal throttling on a laptop over a long set | Headroom target, governor, soak test in M1.6 |
+| Audio device unplugged or changed mid-set | Handle engine configuration-change notifications; fall back to silence, never crash |
+| AI edits corrupting the Xcode project | XcodeGen: the `.xcodeproj` is generated, never hand-edited |
+| YouTube import breaks or raises rights issues | Download to a local file ahead of time, only for content you have rights to use; never stream from YouTube during a show |
+
+---
+
+## 12. Suggested extras for a live instrument
+
+- **Ableton Link tempo sync:** rekordbox and Ableton both support Link, so presets can morph on the bar and LFOs can lock to BPM. (Link SDK is GPLv2 or commercially licensed; fine for personal use.)
+- **Analyze the video's own soundtrack** when no live input is selected.
+- **A/B scene fader:** crossfade between two complete parameter states with one slider or MIDI fader.
+- **Panic keys:** blackout, freeze frame, and jump-to-safe-preset.
+- **Person segmentation mask** (Apple Vision) for clean silhouettes in Eerie Silhouette.
+- **Luminance as depth:** extrude particles in Z by brightness, with a slow camera orbit.
+- **Text/logo emitter** for a DJ name or event logo built from particles.
+- **OSC control** alongside MIDI.
+- **Quality governor log:** records every automatic quality drop with timestamps, so you can tune after a show.
