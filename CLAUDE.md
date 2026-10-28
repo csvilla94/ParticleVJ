@@ -57,6 +57,6 @@ Do not start the next phase until the current one is complete and confirmed by t
 `docs/references/` holds screenshots/clips from the owner's two reference videos. The videos have not been analyzed yet; don't invent observations about them. Ask the owner for references before Phase 3 look-development.
 
 ## Status
-- **Current:** Phase 1, Milestone 1.1 (Skeleton + Syphon). Code written, **not yet built or verified**: this machine had no full Xcode on 2026-10-28 (Command Line Tools only), so `xcodebuild` and the Metal compiler could not run. Swift sources type-check with `swiftc` against the macOS 14 SDK and Syphon headers; Syphon's Objective-C passes `clang -fsyntax-only`. Next: install Xcode, build, fix errors, run the manual checklist with Resolume.
+- **Current:** Phase 1, Milestone 1.1 (Skeleton + Syphon). Builds clean with Xcode 27.1 (0 errors, 0 project warnings); 4/4 unit tests pass. Verified on the Max machine: app launches, preview renders the test pattern with correct orientation, Reset all restores defaults, status bar shows FPS/GPU/per-pass/CPU/particles/Syphon, and the loop holds 60 fps with the window minimized. **Not yet verified: Resolume.** Waiting on the owner to run the Resolume checks (orientation, colors, gamma, alpha, 60 s minimized) before M1.1 is done.
 - **Done:** architecture and plan; `docs/HARDWARE.md`; XcodeGen project with Syphon built as a framework target from the submodule (XcodeGen can't parse Syphon's own `.xcodeproj`, so it isn't referenced).
 - **Missing:** `docs/SPEC.md` was not provided.

@@ -59,14 +59,16 @@ final class PerfMonitor {
     }
 
     /// Attaches start/end timestamps for `pass` in frame slot `slot` to a render pass.
+    /// Samples the fragment stage only: a pass's vertex stage can start early and wait on
+    /// the previous pass's output, which would double-count that pass's time.
     func attach(_ pass: GPUPass, slot: Int, to descriptor: MTLRenderPassDescriptor) {
         guard let sampleBuffer else { return }
         let base = slot * samplesPerFrame + pass.rawValue * 2
         let attachment = descriptor.sampleBufferAttachments[0]!
         attachment.sampleBuffer = sampleBuffer
-        attachment.startOfVertexSampleIndex = base
+        attachment.startOfVertexSampleIndex = MTLCounterDontSample
         attachment.endOfVertexSampleIndex = MTLCounterDontSample
-        attachment.startOfFragmentSampleIndex = MTLCounterDontSample
+        attachment.startOfFragmentSampleIndex = base
         attachment.endOfFragmentSampleIndex = base + 1
     }
 
