@@ -8,7 +8,7 @@ struct MainView: View {
             HStack(spacing: 0) {
                 Group {
                     if let loop = state.renderLoop {
-                        PreviewView(target: loop.preview)
+                        PreviewView(target: loop.preview.target)
                     } else {
                         Text(state.startupError ?? "Starting…")
                             .foregroundStyle(.secondary)

@@ -14,10 +14,22 @@ enum GPUPass: Int, CaseIterable, Sendable {
     }
 }
 
-/// GPU timings for one completed frame, in milliseconds.
+/// Latest GPU timings, in milliseconds. The output frame (including Syphon's blit) and
+/// the preview run in separate command buffers; `totalMs` is their sum.
 struct GPUFrameTiming: Sendable {
-    var totalMs: Double = 0
+    var frameMs: Double = 0
+    var previewMs: Double = 0
     var passMs: [Double] = Array(repeating: 0, count: GPUPass.allCases.count)
+
+    var totalMs: Double { frameMs + previewMs }
+
+    /// Drops preview numbers when the preview isn't being presented, so they don't go stale.
+    func withoutPreview() -> GPUFrameTiming {
+        var t = self
+        t.previewMs = 0
+        t.passMs[GPUPass.preview.rawValue] = 0
+        return t
+    }
 }
 
 /// Per-pass GPU timing via stage-boundary timestamp counters, with a fallback to
@@ -27,7 +39,7 @@ final class PerfMonitor {
     private let sampleBuffer: MTLCounterSampleBuffer?
     private let samplesPerFrame = GPUPass.allCases.count * 2
 
-    /// Written by Metal's completion thread, read (non-blocking) by the render thread.
+    /// Written by Metal's completion threads, read (non-blocking) by the render thread.
     let latestGPU = TryLockBox(GPUFrameTiming())
 
     // GPU-tick → nanosecond calibration, measured against mach_absolute_time.
@@ -83,27 +95,37 @@ final class PerfMonitor {
         calibration.trySet(Calibration(anchorCPU: now, anchorGPU: gpu, nsPerTick: nsPerTick))
     }
 
-    /// Call from the command buffer's completion handler.
-    func frameCompleted(_ commandBuffer: MTLCommandBuffer, slot: Int, previewEncoded: Bool) {
-        var timing = GPUFrameTiming()
-        timing.totalMs = max(0, commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000
-
-        if let sampleBuffer,
-           let nsPerTick = calibration.tryGet()?.nsPerTick,
-           let data = try? sampleBuffer.resolveCounterRange(slot * samplesPerFrame ..< (slot + 1) * samplesPerFrame) {
-            data.withUnsafeBytes { raw in
-                let stamps = raw.bindMemory(to: MTLCounterResultTimestamp.self)
-                for pass in GPUPass.allCases {
-                    if pass == .preview && !previewEncoded { continue }
-                    let i = pass.rawValue * 2
-                    guard i + 1 < stamps.count else { continue }
-                    let start = stamps[i].timestamp
-                    let end = stamps[i + 1].timestamp
-                    guard start != MTLCounterErrorValue, end != MTLCounterErrorValue, end > start else { continue }
-                    timing.passMs[pass.rawValue] = Double(end - start) * nsPerTick / 1e6
-                }
-            }
+    /// Call from the output frame's completion handler.
+    func frameCompleted(_ commandBuffer: MTLCommandBuffer, slot: Int) {
+        let frameMs = max(0, commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000
+        let signalMs = passTime(.testSignal, slot: slot)
+        latestGPU.mutate { t in
+            t.frameMs = frameMs
+            if let signalMs { t.passMs[GPUPass.testSignal.rawValue] = signalMs }
         }
-        latestGPU.set(timing)
+    }
+
+    /// Call from the preview command buffer's completion handler.
+    func previewCompleted(_ commandBuffer: MTLCommandBuffer, slot: Int) {
+        let previewMs = max(0, commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000
+        let passMs = passTime(.preview, slot: slot)
+        latestGPU.mutate { t in
+            t.previewMs = previewMs
+            if let passMs { t.passMs[GPUPass.preview.rawValue] = passMs }
+        }
+    }
+
+    private func passTime(_ pass: GPUPass, slot: Int) -> Double? {
+        guard let sampleBuffer, let nsPerTick = calibration.tryGet()?.nsPerTick else { return nil }
+        let base = slot * samplesPerFrame + pass.rawValue * 2
+        guard let data = try? sampleBuffer.resolveCounterRange(base ..< base + 2) else { return nil }
+        return data.withUnsafeBytes { raw -> Double? in
+            let stamps = raw.bindMemory(to: MTLCounterResultTimestamp.self)
+            guard stamps.count == 2 else { return nil }
+            let start = stamps[0].timestamp
+            let end = stamps[1].timestamp
+            guard start != MTLCounterErrorValue, end != MTLCounterErrorValue, end > start else { return nil }
+            return Double(end - start) * nsPerTick / 1e6
+        }
     }
 }

@@ -34,8 +34,8 @@ final class RenderLoop {
     let renderer: Renderer
     let syphon: SyphonOutput
     let perf: PerfMonitor
+    let preview: PreviewPresenter
     let stats = TryLockBox(FrameStats())
-    let preview = TryLockBox(PreviewTarget())
 
     private let params: TryLockBox<ParamSnapshot>
     private let running = TryLockBox(false)
@@ -47,6 +47,7 @@ final class RenderLoop {
         self.syphon = syphon
         self.params = params
         perf = PerfMonitor(device: renderer.gpu.device, framesInFlight: Self.framesInFlight)
+        preview = PreviewPresenter(renderer: renderer, perf: perf)
     }
 
     func start() {
@@ -58,17 +59,18 @@ final class RenderLoop {
         t.stackSize = 1 << 20
         thread = t
         t.start()
+        preview.start()
     }
 
     func stop() {
         running.set(false)
+        preview.stop()
         thread = nil
     }
 
     private func run() {
         var clock = FrameClock()
         var snapshot = params.get()
-        var preview = PreviewTarget()
         var frameIndex: UInt32 = 0
         var slot = 0
         var dropped = 0
@@ -84,7 +86,6 @@ final class RenderLoop {
         while running.tryGet() ?? true {
             autoreleasepool {
                 if let s = params.tryGet() { snapshot = s }
-                if let p = self.preview.tryGet() { preview = p }
                 let targetFPS = Double(snapshot[.outputTargetFPS])
 
                 clock.waitForNextFrame(fps: targetFPS)
@@ -115,21 +116,16 @@ final class RenderLoop {
                 renderer.encodeOutput(into: cmd, slot: slot, uniforms: u, perf: perf)
                 syphon.publish(renderer.outputTexture, on: cmd)
 
-                var previewEncoded = false
-                if preview.visible, let layer = preview.layer, let drawable = layer.nextDrawable() {
-                    renderer.encodePreview(into: cmd, drawable: drawable, slot: slot, perf: perf)
-                    cmd.present(drawable)
-                    previewEncoded = true
-                }
-
                 let completedSlot = slot
                 let perf = self.perf
                 let semaphore = inFlight
                 cmd.addCompletedHandler { buffer in
-                    perf.frameCompleted(buffer, slot: completedSlot, previewEncoded: previewEncoded)
+                    perf.frameCompleted(buffer, slot: completedSlot)
                     semaphore.signal()
                 }
                 cmd.commit()
+                // The preview presents on its own thread; this signal never blocks.
+                preview.notifyFrameCommitted()
 
                 let now = FrameClock.now()
                 let cpuMs = FrameClock.seconds(ticks: now - cpuStart) * 1000
@@ -150,14 +146,16 @@ final class RenderLoop {
                     s.fps = fpsEMA
                     s.targetFPS = targetFPS
                     s.cpuMs = cpuEMA
-                    s.gpu = perf.latestGPU.tryGet() ?? GPUFrameTiming()
+                    let previewing = preview.isPresenting(now: now)
+                    let gpu = perf.latestGPU.tryGet() ?? GPUFrameTiming()
+                    s.gpu = previewing ? gpu : gpu.withoutPreview()
                     s.passTimingAvailable = perf.supportsPassTiming
                     s.particleCount = 0
                     s.outputWidth = renderer.outputTexture.width
                     s.outputHeight = renderer.outputTexture.height
                     s.syphonName = syphon.name
                     s.syphonHasClients = syphon.hasClients
-                    s.previewVisible = previewEncoded
+                    s.previewVisible = previewing
                     s.droppedFrames = dropped
                     stats.trySet(s)
                 }

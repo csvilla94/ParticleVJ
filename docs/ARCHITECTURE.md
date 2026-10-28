@@ -17,7 +17,7 @@
 |---|---|---|
 | Language | Swift (app), Metal Shading Language (GPU), a small Objective-C bridging header (Syphon) | Native, no runtime overhead, first-class Apple tooling |
 | UI | SwiftUI panels in an AppKit window | Fast to build; the UI never touches the render path directly |
-| Preview | `NSView` backed by `CAMetalLayer`, presented only when visible | Preview is a *consumer* of the output texture, not a second render |
+| Preview | `NSView` backed by `CAMetalLayer`, presented only when visible, from its own thread | Preview is a *consumer* of the output texture, not a second render. `nextDrawable()` blocks when the window server throttles a background window, so it must never run on the render thread (found in M1.1: it held Syphon to 30 fps) |
 | Render loop | Dedicated high-priority render thread with its own frame clock | Keeps rendering and publishing Syphon when the window is hidden or minimized. A window-driven `MTKView` loop pauses when occluded |
 | Frames in flight | 3, gated by a semaphore; triple-buffered uniforms | CPU encodes frame N+1 while the GPU runs frame N |
 | Power | `ProcessInfo.beginActivity(.userInitiated, .latencyCritical, .idleSystemSleepDisabled)` | Stops App Nap and timer throttling mid-set |
