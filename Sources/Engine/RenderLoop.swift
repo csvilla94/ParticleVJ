@@ -96,6 +96,7 @@ final class RenderLoop {
         var videoSource: FileVideoSource?
         var videoFrame: VideoFrame?
         let videoDiag = VideoFrameDiagnostics.enabled ? VideoFrameDiagnostics() : nil
+        let statsLog = StatsLog.fromEnvironment()
         var frameIndex: UInt32 = 0
         var slot = 0
         var dropped = 0
@@ -162,7 +163,11 @@ final class RenderLoop {
                 // Pull the frame due when this output frame reaches the screen (about one
                 // frame from now). No new frame means we keep showing the last one.
                 if let videoSource {
-                    let displayTime = CACurrentMediaTime() + 1.0 / targetFPS
+                    // Use the frame's scheduled time, not "now": the render thread wakes a few
+                    // ms late by varying amounts, and when output and video frame boundaries
+                    // line up that jitter flipped between neighbouring video frames about once
+                    // a second (1,505 skips + 1,632 repeats in 24.6 min of the M1.6 soak).
+                    let displayTime = clock.scheduledFrameTime + 1.0 / targetFPS
                     var isNew = false
                     if let buffer = videoSource.newFrame(forHostTime: displayTime),
                        let frame = renderer.makeVideoFrame(buffer) {
@@ -240,6 +245,8 @@ final class RenderLoop {
                     s.gpu = gpu
                     s.videoFPS = videoSource == nil ? 0 : Double(windowVideoFrames) / seconds
                     shown = s
+                    statsLog?.record(s, particles: particleCount, width: output.width, height: output.height,
+                                     dropped: dropped)
 
                     perf.recalibrate()
                     renderer.flushTextureCache()

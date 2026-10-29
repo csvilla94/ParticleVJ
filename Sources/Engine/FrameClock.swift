@@ -29,6 +29,10 @@ struct FrameClock {
 
     var elapsed: Double { FrameClock.seconds(ticks: FrameClock.now() - startTime) }
 
+    /// The scheduled time of the current frame, in seconds on the `CACurrentMediaTime`
+    /// clock (both are mach host time). Unlike "now", it doesn't carry wake-up jitter.
+    var scheduledFrameTime: Double { FrameClock.seconds(ticks: nextDeadline) }
+
     /// Sleeps until the next frame boundary at `fps`. If we fell more than a frame
     /// behind, re-anchor instead of bursting to catch up.
     mutating func waitForNextFrame(fps: Double) {

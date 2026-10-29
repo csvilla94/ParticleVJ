@@ -1,0 +1,50 @@
+import Darwin
+import Foundation
+
+/// Optional once-per-second CSV of render stats and memory, for soak runs. Enabled with the
+/// `PVJ_STATS_LOG=/path/file.csv` environment variable. File I/O and the memory query run on
+/// a background queue; the render thread only enqueues a line.
+final class StatsLog {
+    static func fromEnvironment() -> StatsLog? {
+        guard let path = ProcessInfo.processInfo.environment["PVJ_STATS_LOG"], !path.isEmpty else { return nil }
+        return StatsLog(url: URL(fileURLWithPath: path))
+    }
+
+    private let queue = DispatchQueue(label: "ParticleVJ.statsLog", qos: .utility)
+    private let handle: FileHandle?
+    private let start = Date()
+
+    private init(url: URL) {
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        handle = try? FileHandle(forWritingTo: url)
+        write("t_s,fps,frame_max_ms,gpu_work_ms,gpu_work_max_ms,gpu_span_ms,cpu_ms,cpu_max_ms,"
+              + "video_fps,dropped,particles,width,height,footprint_mb\n")
+    }
+
+    /// Render thread: called once per stats window. Never blocks.
+    func record(_ s: FrameStats, particles: Int, width: Int, height: Int, dropped: Int) {
+        queue.async { [self] in
+            let t = Date().timeIntervalSince(start)
+            write(String(format: "%.1f,%.2f,%.2f,%.3f,%.3f,%.2f,%.3f,%.3f,%.2f,%d,%d,%d,%d,%.1f\n",
+                         t, s.fps, s.frameMaxMs, s.gpu.workMs, s.gpu.workMaxMs, s.gpu.spanMs,
+                         s.cpuMs, s.cpuMaxMs, s.videoFPS, dropped, particles, width, height,
+                         Self.footprintMB()))
+        }
+    }
+
+    private func write(_ line: String) {
+        handle?.write(Data(line.utf8))
+    }
+
+    /// Physical memory footprint (what Activity Monitor shows as Memory), in MB.
+    private static func footprintMB() -> Double {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
+    }
+}

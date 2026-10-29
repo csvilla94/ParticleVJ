@@ -21,6 +21,7 @@ final class AppState: ObservableObject {
     @Published private(set) var syphonName = AppState.defaultSyphonName
 
     private(set) var renderLoop: RenderLoop?
+    private var benchmark: BenchmarkRunner?
     private var device: MTLDevice?
     private var activity: NSObjectProtocol?
     private var statsTimer: Timer?
@@ -35,6 +36,12 @@ final class AppState: ObservableObject {
             let renderer = try Renderer(gpu: gpu, outputWidth: Self.outputWidth, outputHeight: Self.outputHeight,
                                         framesInFlight: RenderLoop.framesInFlight)
             device = gpu.device
+            // `--benchmark out.csv`: run the headless sweep instead of the live engine, then quit.
+            if let i = CommandLine.arguments.firstIndex(of: "--benchmark") {
+                let path = i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : "benchmark.csv"
+                startBenchmark(gpu: gpu, output: URL(fileURLWithPath: path))
+                return
+            }
             let syphon = SyphonOutput(name: syphonName, device: gpu.device)
             let loop = RenderLoop(renderer: renderer, syphon: syphon, params: registry.snapshotBox,
                                   video: videoPlayer.sourceBox)
@@ -60,6 +67,25 @@ final class AppState: ObservableObject {
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.shutdown() }
+        }
+    }
+
+    private func startBenchmark(gpu: GPUContext, output: URL) {
+        startupError = "Benchmark starting…"
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .latencyCritical, .idleSystemSleepDisabled], reason: "Benchmark")
+        let runner = BenchmarkRunner(gpu: gpu, output: output) { [weak self] message in
+            Task { @MainActor in self?.startupError = message }
+        }
+        benchmark = runner
+        runner.start { result in
+            Task { @MainActor in
+                switch result {
+                case .success(let url): print("Benchmark written to \(url.path)")
+                case .failure(let error): FileHandle.standardError.write(Data("Benchmark failed: \(error)\n".utf8))
+                }
+                NSApplication.shared.terminate(nil)
+            }
         }
     }
 

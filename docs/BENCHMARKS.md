@@ -127,3 +127,63 @@ on other GPU work, so the status bar now shows **GPU = sum of timed passes** (av
 frame over 1 s) and the span only for reference. Typical at 4K/1M: GPU 4.4 ms (worst 8.4),
 CPU 0.42 ms (worst 0.80), worst frame interval 17.7 ms at 60 fps.
 
+## M1.6 Benchmark + soak
+2026-10-28, M3 Max (40-core GPU), macOS 26.6.2, Xcode 27.1, Release build. Ableton,
+MiniMeters and Resolume closed.
+
+### Benchmark sweep (`--benchmark`, raw data in `docs/benchmarks/m1.6-sweep.csv`)
+Method: each configuration renders **uncapped** (three frames in flight) for 1 s warm-up +
+2 s measured. A saturated GPU runs at full clock, so **GPU cost per frame = 1000 / fps** is a
+capacity number; paced runs let macOS lower the clock (why M1.3–M1.5 readings varied ~3×).
+Source: animated test signal (no video decode), no Syphon client, no preview. Per-pass times
+in the CSV overlap across frames in flight, so their sum (`work_ms`) is ~2× the real cost;
+use `frame_ms`.
+
+GPU ms per frame (budget 12 ms; ✗ = over):
+
+| Output | Sprite | 100k | 250k | 500k | 1M | 2M | 4M |
+|---|---|---|---|---|---|---|---|
+| 1920×1080 | 1 px | 0.33 | 0.33 | 0.39 | 0.69 | 1.39 | 3.26 |
+| 1920×1080 | 3 px | 0.30 | 0.30 | 0.45 | 1.00 | 1.98 | 3.91 |
+| 1920×1080 | 8 px | 0.27 | 0.36 | 0.62 | 1.31 | 2.66 | 5.48 |
+| 2560×1440 | 1 px | 0.31 | 0.37 | 0.51 | 0.86 | 1.63 | 3.14 |
+| 2560×1440 | 3 px | 0.33 | 0.42 | 0.62 | 1.21 | 2.20 | 4.17 |
+| 2560×1440 | 8 px | 0.34 | 0.54 | 0.96 | 1.84 | 3.57 | 7.02 |
+| 3840×2160 | 1 px | 0.53 | 0.69 | 0.90 | 1.26 | 2.06 | 3.98 |
+| 3840×2160 | 3 px | 0.73 | 0.82 | 1.10 | 1.74 | 3.10 | 5.84 |
+| 3840×2160 | 8 px | 0.86 | 1.33 | 2.16 | 3.85 | 7.84 | 14.83 ✗ |
+
+- 53 of 54 configurations fit; only 4M × 4K × 8 px sprites is over (14.8 ms).
+- Draw (sprite fill) dominates at large sprites; simulate scales with count.
+- Throughput above ~3000 fps at small configs is CPU-encode-bound, not GPU.
+- **4M + 4K60 HEVC video, live:** 60.00 new video frames/s, 0 skips (GPU work ~11 ms). The
+  51 fps video seen in M1.3 at 4M came from Resolume sharing the GPU, not from ParticleVJ.
+
+### 60-minute soak
+4K output, 999,750 particles, HEVC 4K60 test clip looping, window open in the background,
+Syphon client connected all hour, one stats line per second (`PVJ_STATS_LOG`). The owner
+loaded their own clip (1080p H.264 23.98 fps) and changed settings at ~25 min, so the last
+~36 min are real use rather than a controlled run.
+
+| Measure | Result |
+|---|---|
+| Duration | 60.4 min, no crash |
+| Output fps | mean 60.000, range 59.84–60.19, 0 seconds below 59 |
+| Dropped render frames | 0 |
+| Worst frame interval | 29.1 ms (median per-second worst 18.1 ms; 1 second over 25 ms, none over 33 ms) |
+| Syphon client | 212,674 frames received |
+| Drift (first vs last 5 min) | fps 60.00 → 60.00; GPU 4.45 → 2.03 ms; CPU 0.63 → 0.45 ms (settings changed) |
+| Memory, test-clip phase (0–24 min) | 917–925 MB, flat |
+| Memory, last 15 min | mean 988 MB, trending down (−214 MB/h); no leak |
+
+**Found in the soak and fixed:**
+- About once a second, one video frame was skipped and a neighbour repeated (1,505 skips,
+  1,632 repeats in 24.6 min). Cause: the frame due was chosen from the render thread's actual
+  wake-up time, which jitters by a few ms. Now chosen from the frame's scheduled time.
+- Every loop wrap skipped frames 0–1 (74 of 74). Cause: AVPlayerLooper's item switch reached
+  the render thread late. Looping now plays one item built from the clip repeated back to back.
+
+**Verification after the fixes** (10 min, same clip, 30 loop wraps): 60.11 new frames/s,
+**0 repeats, 0 skips, 30 of 30 wraps #1199 → #0**, 60.000 fps, worst frame 22.2 ms, memory
+928–937 MB.
+

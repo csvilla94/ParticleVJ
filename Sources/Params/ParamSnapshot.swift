@@ -12,3 +12,15 @@ struct ParamSnapshot: Sendable {
 
     func bool(_ id: ParamID) -> Bool { self[id] >= 0.5 }
 }
+
+extension ParamSnapshot {
+    /// Every parameter at its default, with some overridden (sanitized). For headless runs
+    /// such as the benchmark, which don't go through the registry UI.
+    static func defaults(overriding overrides: [ParamID: Float] = [:]) -> ParamSnapshot {
+        var values = ParameterRegistry.definitions.map(\.defaultValue)
+        for (id, value) in overrides {
+            values[ParameterRegistry.index(of: id)] = ParameterRegistry.definition(id).sanitize(value)
+        }
+        return ParamSnapshot(values: values, version: 0)
+    }
+}

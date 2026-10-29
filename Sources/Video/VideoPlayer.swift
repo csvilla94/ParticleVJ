@@ -29,11 +29,12 @@ final class VideoPlayer: ObservableObject {
     private let player = AVQueuePlayer()
     private let registry: ParameterRegistry
     private var asset: AVURLAsset?
-    private var looper: AVPlayerLooper?
+    private var videoTrack: AVAssetTrack?
+    private var trackTransform: CGAffineTransform = .identity
+    private var clipDuration: CMTime = .zero
     private var looping = false
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
-    private var itemsObserver: NSKeyValueObservation?
     private var currentItemObserver: NSKeyValueObservation?
     private var statusObservers: [NSKeyValueObservation] = []
     private var loopSubscription: AnyCancellable?
@@ -48,7 +49,7 @@ final class VideoPlayer: ObservableObject {
         ) { [weak self] time in
             MainActor.assumeIsolated {
                 guard let self, !self.isScrubbing else { return }
-                self.currentTime = time.seconds.isFinite ? time.seconds : 0
+                self.currentTime = self.positionInClip(time.seconds)
             }
         }
         endObserver = NotificationCenter.default.addObserver(
@@ -87,6 +88,9 @@ final class VideoPlayer: ObservableObject {
             let codec = formats.first.map { Self.codecName(CMFormatDescriptionGetMediaSubType($0)) } ?? "?"
 
             self.asset = asset
+            videoTrack = track
+            trackTransform = transform
+            clipDuration = duration
             info = Info(name: url.lastPathComponent,
                         width: Int(abs(oriented.width).rounded()),
                         height: Int(abs(oriented.height).rounded()),
@@ -104,6 +108,7 @@ final class VideoPlayer: ObservableObject {
         pause()
         teardownQueue()
         asset = nil
+        videoTrack = nil
         info = nil
         currentTime = 0
     }
@@ -122,11 +127,13 @@ final class VideoPlayer: ObservableObject {
 
     func togglePlay() { isPlaying ? pause() : play() }
 
-    /// Coarse seeks while dragging, an exact seek on release.
+    /// Coarse seeks while dragging, an exact seek on release. `seconds` is a position within
+    /// the clip; when looping, it's applied within the repetition currently playing.
     func scrub(to seconds: Double, finished: Bool) {
         isScrubbing = !finished
         currentTime = seconds
-        let time = CMTime(seconds: seconds, preferredTimescale: 600)
+        let base = looping ? currentRepetitionStart() : 0
+        let time = CMTime(seconds: base + seconds, preferredTimescale: 600)
         if finished {
             player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
         } else {
@@ -147,27 +154,22 @@ final class VideoPlayer: ObservableObject {
         if wasPlaying { play() }
     }
 
-    /// Builds the player queue for the current loop mode. Looping uses AVPlayerLooper, which
-    /// keeps the next copy of the clip queued and pre-decoded, so the wrap is gapless.
+    /// Builds the player queue for the current loop mode.
+    ///
+    /// Looping plays one item: a composition of the clip repeated back to back (about two
+    /// hours, at most 2,000 repeats). The decoder runs straight through each join and there's
+    /// a single video output, so every frame of every pass is shown. AVPlayerLooper (two
+    /// alternating items) skipped frames 0–1 at every wrap: the render thread learned of the
+    /// item switch after the new item had already advanced (74 of 74 wraps in the M1.6 soak).
     private func rebuildQueue(at seconds: Double, keepShowingLastFrame: Bool) {
         guard let asset else { return }
         teardownQueue(clearSource: !keepShowingLastFrame)
         let resuming = seconds > 0
         holdOutputSwitch.set(resuming)
-        let template = AVPlayerItem(asset: asset)
-        if looping {
-            player.actionAtItemEnd = .advance
-            looper = AVPlayerLooper(player: player, templateItem: template)
-            // The looper may create or replace its copies later; re-attach outputs when it does.
-            itemsObserver = looper?.observe(\.loopingPlayerItems, options: [.initial]) { [weak self] looper, _ in
-                let items = looper.loopingPlayerItems
-                Task { @MainActor in self?.attachOutputs(to: items) }
-            }
-        } else {
-            player.actionAtItemEnd = .pause
-            player.insert(template, after: nil)
-            attachOutputs(to: [template])
-        }
+        let item = AVPlayerItem(asset: looping ? (makeLoopComposition() ?? asset) : asset)
+        player.actionAtItemEnd = .pause
+        player.insert(item, after: nil)
+        attachOutputs(to: [item])
         guard resuming else { return }
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
@@ -201,18 +203,56 @@ final class VideoPlayer: ObservableObject {
     }
 
     private func teardownQueue(clearSource: Bool = true) {
-        itemsObserver = nil
         statusObservers.removeAll()
-        looper?.disableLooping()
-        looper = nil
         player.removeAllItems()
         holdOutputSwitch.set(false)
         if clearSource { sourceBox.set(nil) }
     }
 
     private func handleEnd(of item: AVPlayerItem?) {
-        guard !looping, let item, item == player.currentItem else { return }
-        isPlaying = false
+        guard let item, item == player.currentItem else { return }
+        if looping {
+            // Reached the end of all repetitions (hours in): start over.
+            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+            player.play()
+        } else {
+            isPlaying = false
+        }
+    }
+
+    private func makeLoopComposition() -> AVComposition? {
+        guard let videoTrack, clipDuration.seconds > 0 else { return nil }
+        let composition = AVMutableComposition()
+        guard let track = composition.addMutableTrack(withMediaType: .video,
+                                                      preferredTrackID: kCMPersistentTrackID_Invalid) else { return nil }
+        track.preferredTransform = trackTransform
+        let repeats = min(2000, max(1, Int((7200 / clipDuration.seconds).rounded(.up))))
+        let range = CMTimeRange(start: .zero, duration: clipDuration)
+        do {
+            for i in 0..<repeats {
+                try track.insertTimeRange(range, of: videoTrack, at: CMTimeMultiply(clipDuration, multiplier: Int32(i)))
+            }
+        } catch {
+            errorMessage = "Couldn't build the loop: \(error.localizedDescription)"
+            return nil
+        }
+        return composition
+    }
+
+    /// Position within the clip for a time on the (possibly repeated) item's timeline.
+    private func positionInClip(_ seconds: Double) -> Double {
+        guard seconds.isFinite else { return 0 }
+        let d = clipDuration.seconds
+        guard looping, d > 0 else { return seconds }
+        return seconds.truncatingRemainder(dividingBy: d)
+    }
+
+    /// Start time of the repetition currently playing.
+    private func currentRepetitionStart() -> Double {
+        let d = clipDuration.seconds
+        let now = player.currentTime().seconds
+        guard d > 0, now.isFinite else { return 0 }
+        return (now / d).rounded(.down) * d
     }
 
     private static func codecName(_ code: FourCharCode) -> String {
