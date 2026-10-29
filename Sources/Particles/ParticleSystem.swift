@@ -9,6 +9,13 @@ struct ParticleSettings {
     var displacement: Float  // 0..1
     var threshold: Float     // 0..1
     var fill: Float          // 0..1
+    var brightness: Float    // -1..1
+    var contrast: Float      // 0..3
+    var sampling: Float      // 0..1
+    var opacity: Float       // 0..1
+    var palette: Int
+    var mapping: PaletteMapping
+    var colorPreservation: Float
 
     init(_ snapshot: ParamSnapshot) {
         requestedCount = Int(snapshot[.particleCount])
@@ -18,6 +25,13 @@ struct ParticleSettings {
         displacement = snapshot[.particleDisplacement]
         threshold = snapshot[.particleThreshold]
         fill = snapshot[.particleFill]
+        brightness = snapshot[.particleBrightness]
+        contrast = snapshot[.particleContrast]
+        sampling = snapshot[.particleSampling]
+        opacity = snapshot[.particleOpacity]
+        palette = Int(snapshot[.colorPalette].rounded())
+        mapping = PaletteMapping(rawValue: UInt32(snapshot[.colorMapping].rounded()))
+        colorPreservation = snapshot[.colorPreservation]
     }
 }
 
@@ -32,6 +46,8 @@ final class ParticleSystem {
     private let initPipeline: MTLComputePipelineState
     private let simulatePipeline: MTLComputePipelineState
     private let drawPipeline: MTLRenderPipelineState
+    private let paletteTexture: MTLTexture
+    private let paletteCount = HalloweenPalettes.all.count
 
     private var seededGrid: ParticleGrid?
     private var seededRect: HomeRect?
@@ -57,6 +73,7 @@ final class ParticleSystem {
             guard let fn = library.makeFunction(name: name) else { throw GPUError.creationFailed("kernel \(name)") }
             return try device.makeComputePipelineState(function: fn)
         }
+        paletteTexture = try PaletteTexture.make(device: device, palettes: HalloweenPalettes.all)
         initPipeline = try kernel("initParticles")
         simulatePipeline = try kernel("simulateParticles")
 
@@ -105,8 +122,10 @@ final class ParticleSystem {
         u.looseness = loose * loose
         u.displacement = settings.displacement
         u.threshold = settings.threshold
+        // Sampling 1 averages about one particle cell; each step down doubles the area
+        // averaged, up to 32× coarser at 0.
         let cellPx = rectPx.x / Float(grid.columns)
-        u.sampleLod = max(0, log2(max(cellPx, 1)))
+        u.sampleLod = max(0, log2(max(cellPx, 1))) + (1 - settings.sampling) * 5
         u.pointSize = min(64, max(1, settings.size * outputSize.y / 1080))
         // Keep total light equal to the source: each particle's cell area over its sprite's
         // integrated weight ((1 - r²)² over a disc integrates to πR²/3).
@@ -116,6 +135,12 @@ final class ParticleSystem {
         u.gain = min(16, max(0.05, cellArea / spriteArea))
         u.exposure = settings.exposure
         u.fill = settings.fill
+        u.brightness = settings.brightness
+        u.contrast = settings.contrast
+        u.colorPreservation = settings.colorPreservation
+        u.paletteV = PaletteTexture.v(row: min(max(settings.palette, 0), paletteCount - 1), count: paletteCount)
+        u.paletteMapping = settings.mapping.rawValue
+        u.opacity = settings.opacity
 
         memcpy(uniformBuffers[slot].contents(), &u, MemoryLayout<ParticleUniforms>.stride)
         return (uniformBuffers[slot], grid)
@@ -142,6 +167,7 @@ final class ParticleSystem {
 
         enc.setComputePipelineState(simulatePipeline)
         enc.setTexture(source, index: Int(TextureIndexSource.rawValue))
+        enc.setTexture(paletteTexture, index: Int(TextureIndexPalette.rawValue))
         enc.dispatchThreads(threads, threadsPerThreadgroup: Self.groupSize(simulatePipeline))
         enc.endEncoding()
     }

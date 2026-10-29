@@ -1,7 +1,7 @@
 # Particle VJ Engine: Architecture & Plan
 
 **Target machine:** Apple Silicon Max chip, 64 GB+ unified memory
-**Frame rate:** 60 FPS preferred, adaptive fallback to 30
+**Frame rate:** 60 FPS preferred, adaptive fallback to 30; a 27.5 FPS "cinematic" option on the owner's request (it doesn't divide evenly into a 60 FPS Resolume composition)
 **Output:** Syphon → Resolume, up to 3840×2160
 **Status:** Planning complete. Phase 1 is next and gets built in Claude Code (see `CLAUDE.md`).
 
@@ -194,7 +194,7 @@ half4  color     // current RGBA
 
 ## 7. Halloween presets
 
-Palettes are 256×1 gradient LUT textures, mapped by luminance, speed, life, or height, with an option to keep source colors.
+Palettes are 256×1 gradient LUT textures, mapped by luminance, speed, life, or height, with an option to keep source colors. As built (M1.4): one `rgba8Unorm_srgb` texture, a 256-texel row per palette, uploaded once at startup; mapping by brightness, height or speed (life comes with emitters). For height and speed the palette sets the tint and the source keeps the brightness, otherwise the picture turns into a plain gradient.
 
 | Color | Hex |
 |---|---|

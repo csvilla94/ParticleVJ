@@ -81,3 +81,19 @@ first seconds after launch. Likely cause: macOS lowers the GPU clock when work f
 frame, stretching every pass. Treat these as "time at the current clock", not headroom.
 M1.6's benchmark needs a method that measures capacity (e.g. GPU-bound runs).
 
+## M1.4 Controls + palettes
+2026-10-28, M3 Max, Release build, 999,750 particles, 4K output, paused test clip.
+Change in the captured Syphon frame for each new control (PSNR vs baseline; the paused
+baseline itself varies at ~32 dB because Fidelity 0.8 keeps a sub-pixel wander):
+
+| Control | Setting | PSNR vs baseline | Effect seen |
+|---|---|---|---|
+| Brightness | −0.3 | 14.1 dB | mean gray 73.8 → 52.8 |
+| Contrast | 0.4 | 11.1 dB | |
+| Sampling | 0.5 | 23.0 dB | edges soften (broader color areas) |
+| Opacity | 0.5 | 15.0 dB | mean gray 73.8 → 54.3 |
+| Color preservation | 0 | — | bars recolored along the palette (screenshot) |
+| Mapping: Height / Speed | — | — | tint by height / by particle speed (screenshots) |
+| Palette | — | **not verified** | menu can't be operated from the background test harness |
+| Target FPS 27.5 | — | — | Syphon: 550 frames in 20.0 s = 27.5 fps; GPU ~2.3 ms |
+

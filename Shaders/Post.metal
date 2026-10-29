@@ -113,7 +113,7 @@ fragment float4 tonemapFragment(FullscreenOut in [[stage_in]],
     // only real gaps fade (the normalized color itself is valid wherever any weight landed).
     float coverage = saturate(acc.a * u.gain * 8.0);
     float3 normalized = saturate(acc.rgb / max(acc.a, 1e-4) * coverage * u.exposure);
-    return float4(linearToSRGB(mix(additive, normalized, u.fill)), 1.0);
+    return float4(linearToSRGB(mix(additive, normalized, u.fill) * u.opacity), 1.0);
 }
 
 // Preview consumes the finished output texture. It never re-renders the scene.

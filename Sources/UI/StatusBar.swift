@@ -5,7 +5,7 @@ struct StatusBar: View {
 
     var body: some View {
         HStack(spacing: 20) {
-            item("FPS", String(format: "%.1f / %.0f", stats.fps, stats.targetFPS))
+            item("FPS", String(format: "%.1f / %@", stats.fps, Self.rate(stats.targetFPS)))
             item("GPU", String(format: "%.2f ms", stats.gpu.totalMs), warn: stats.gpu.totalMs > 12)
             if stats.passTimingAvailable {
                 // Only passes that ran (Video mode skips the particle passes).
@@ -31,10 +31,15 @@ struct StatusBar: View {
     }
 
     private var syphonStatus: String {
-        let size = "\(stats.outputWidth)×\(stats.outputHeight) @ \(Int(stats.targetFPS))"
+        let size = "\(stats.outputWidth)×\(stats.outputHeight) @ \(Self.rate(stats.targetFPS))"
         return stats.syphonHasClients
             ? "Syphon “\(stats.syphonName)”: publishing \(size) · client connected"
             : "Syphon “\(stats.syphonName)”: \(size) · no clients"
+    }
+
+    /// "60", "30", "27.5": whole rates without a decimal.
+    private static func rate(_ fps: Double) -> String {
+        fps.rounded() == fps ? String(Int(fps)) : String(format: "%.1f", fps)
     }
 
     private func item(_ label: String, _ value: String, warn: Bool = false) -> some View {

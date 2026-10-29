@@ -16,6 +16,13 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case particleDisplacement = "particles.displacement"
     case particleThreshold = "particles.threshold"
     case particleFill = "particles.fill"
+    case particleBrightness = "particles.brightness"
+    case particleContrast = "particles.contrast"
+    case particleSampling = "particles.sampling"
+    case particleOpacity = "particles.opacity"
+    case colorPalette = "color.palette"
+    case colorMapping = "color.mapping"
+    case colorPreservation = "color.preservation"
 }
 
 /// Values of `output.mode`.
@@ -92,9 +99,13 @@ extension Parameter {
                   modulatable: true),
         Parameter(.testPattern, name: "Test pattern", range: 0...1, default: 0,
                   modulatable: false, kind: .toggle),
-        Parameter(.outputTargetFPS, name: "Target FPS", range: 30...60, default: 60,
+        // 27.5 is the owner's "cinematic" rate. It doesn't divide into a 60 fps Resolume
+        // composition, so Resolume will show frames 2 or 3 times (uneven cadence).
+        Parameter(.outputTargetFPS, name: "Target FPS", range: 27.5...60, default: 60,
                   unit: .fps, modulatable: false,
-                  kind: .choice([ParamChoice(value: 30, label: "30 fps"), ParamChoice(value: 60, label: "60 fps")])),
+                  kind: .choice([ParamChoice(value: 27.5, label: "27.5"),
+                                 ParamChoice(value: 30, label: "30"),
+                                 ParamChoice(value: 60, label: "60")])),
         Parameter(.outputMode, name: "Output", range: 0...1, default: OutputMode.particles.rawValue,
                   modulatable: false,
                   kind: .choice([ParamChoice(value: OutputMode.particles.rawValue, label: "Particles"),
@@ -117,6 +128,27 @@ extension Parameter {
         Parameter(.particleDisplacement, name: "Displacement", range: 0...1, default: 0,
                   modulatable: true),
         Parameter(.particleThreshold, name: "Threshold", range: 0...1, default: 0,
+                  modulatable: true),
+        Parameter(.particleBrightness, name: "Brightness", range: -1...1, default: 0,
+                  modulatable: true),
+        Parameter(.particleContrast, name: "Contrast", range: 0...3, default: 1,
+                  modulatable: true),
+        // 1 = each particle takes its own cell's color; lower blurs toward broad areas.
+        Parameter(.particleSampling, name: "Sampling", range: 0...1, default: 1,
+                  modulatable: true),
+        Parameter(.particleOpacity, name: "Opacity", range: 0...1, default: 1,
+                  modulatable: true),
+        Parameter(.colorPalette, name: "Palette", range: 0...Float(HalloweenPalettes.all.count - 1), default: 0,
+                  modulatable: false,
+                  kind: .choice(HalloweenPalettes.all.enumerated().map {
+                      ParamChoice(value: Float($0.offset), label: $0.element.name)
+                  })),
+        Parameter(.colorMapping, name: "Mapping", range: 0...2, default: 0, modulatable: false,
+                  kind: .choice([ParamChoice(value: 0, label: "Brightness"),
+                                 ParamChoice(value: 1, label: "Height"),
+                                 ParamChoice(value: 2, label: "Speed")])),
+        // 1 = the clip's own colors, 0 = fully palette-colored.
+        Parameter(.colorPreservation, name: "Color preservation", range: 0...1, default: 1,
                   modulatable: true),
     ]
 }

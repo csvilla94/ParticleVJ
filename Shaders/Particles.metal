@@ -40,12 +40,20 @@ kernel void initParticles(device Particle *particles [[buffer(BufferIndexParticl
 kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexParticles)]],
                               constant ParticleUniforms &u [[buffer(BufferIndexParticleUniforms)]],
                               texture2d<float> source [[texture(TextureIndexSource)]],
+                              texture2d<float> palettes [[texture(TextureIndexPalette)]],
                               uint id [[thread_position_in_grid]]) {
     if (id >= u.count) return;
     Particle p = particles[id];
 
     constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge);
     float3 lin = source.sample(s, p.home, level(u.sampleLod)).rgb;
+
+    // Brightness / contrast on the image as particles see it, in perceptual (gamma) space
+    // so the sliders feel even. Everything below (color, threshold, displacement) uses it.
+    float3 perceptualRGB = pow(lin, 1.0 / 2.2);
+    perceptualRGB = saturate((perceptualRGB - 0.5) * u.contrast + 0.5 + u.brightness);
+    lin = pow(perceptualRGB, 2.2);
+
     float lum = dot(lin, float3(0.2126, 0.7152, 0.0722));
     float perceptual = pow(lum, 1.0 / 2.2);
     // Fade (don't kill) below the threshold.
@@ -69,8 +77,26 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
     vel += (u.stiffness * (target - pos) - u.damping * vel) * u.dt;
     pos += vel * u.dt;
 
+    // Palette: a 256-wide gradient row, indexed by luminance, height or speed, blended
+    // with the source color by Color preservation.
+    float t;
+    switch (u.paletteMapping) {
+        case PaletteMappingHeight: t = 1.0 - saturate((pos.y - u.homeRect.y) / u.homeRect.w); break;
+        case PaletteMappingSpeed:  t = saturate(length(vel * float2(aspect, 1.0)) * 8.0); break;
+        default:                   t = perceptual; break;
+    }
+    constexpr sampler paletteSampler(filter::linear, address::clamp_to_edge);
+    float3 paletteColor = palettes.sample(paletteSampler, float2(t, u.paletteV), level(0)).rgb;
+    // Brightness mapping already carries the picture (palettes run dark → light). For
+    // height and speed the palette only picks the tint, so keep the source's brightness
+    // or the image would vanish into a plain gradient.
+    if (u.paletteMapping != PaletteMappingLuminance) {
+        paletteColor *= saturate(perceptual * 1.25);
+    }
+    float3 color = mix(paletteColor, lin, u.colorPreservation);
+
     p.posLife.xy = pos;
     p.velSeed.xy = vel;
-    p.color = half4(half3(lin), half(visible));
+    p.color = half4(half3(color), half(visible));
     particles[id] = p;
 }

@@ -61,8 +61,21 @@ typedef struct {
     float exposure;            // tonemap input scale
     float fill;                // 0 = additive glow, 1 = normalized (solid) reconstruction
     float looseness;           // 0..1 from Fidelity: how far particles wander from home
-    float _pad1[2];
+    float brightness;          // -1..1, added to the source in perceptual space
+    float contrast;            // 0..3, around mid-gray in perceptual space
+    float colorPreservation;   // 0 = palette color, 1 = source color
+    float paletteV;            // row of the palette texture to use (texture v coordinate)
+    PVUInt paletteMapping;     // PaletteMapping
+    float opacity;             // 0..1 global fade of the particle image
+    float _pad1[3];
 } ParticleUniforms;
+
+/// What picks a particle's position along the palette gradient.
+typedef enum {
+    PaletteMappingLuminance = 0,
+    PaletteMappingHeight = 1,
+    PaletteMappingSpeed = 2,
+} PaletteMapping;
 
 typedef enum {
     BufferIndexFrameUniforms = 0,
@@ -74,6 +87,7 @@ typedef enum {
 typedef enum {
     TextureIndexSource = 0,
     TextureIndexVideo = 1,
+    TextureIndexPalette = 2,
 } TextureIndex;
 
 #endif /* ShaderTypes_h */

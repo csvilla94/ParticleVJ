@@ -7,6 +7,7 @@ struct ParamPanel: View {
     /// Sections shown here; `video.*` parameters live in the source panel.
     private static let groups: [(id: String, title: String)] = [
         ("particles", "Particles"),
+        ("color", "Color"),
         ("output", "Output"),
         ("test", "Test signal"),
     ]
@@ -51,13 +52,32 @@ struct ParamControl: View {
             }
         case .toggle:
             Toggle(param.name, isOn: Binding(get: { value >= 0.5 }, set: { value = $0 ? 1 : 0 }))
-        case .choice(let options):
-            Picker(param.name, selection: $value) {
-                ForEach(options, id: \.self) { option in
-                    Text(option.label).tag(option.value)
+        case .choice(let options) where param.id == .colorPalette:
+            VStack(alignment: .leading, spacing: 6) {
+                Picker(param.name, selection: $value) {
+                    ForEach(options, id: \.self) { option in
+                        Text(option.label).tag(option.value)
+                    }
                 }
+                .pickerStyle(.menu)
+                // Swatch drawn from the same stops that are baked into the GPU texture.
+                let index = min(max(Int(value.rounded()), 0), HalloweenPalettes.all.count - 1)
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(LinearGradient(gradient: HalloweenPalettes.all[index].gradient,
+                                         startPoint: .leading, endPoint: .trailing))
+                    .frame(height: 14)
             }
-            .pickerStyle(.segmented)
+        case .choice(let options):
+            VStack(alignment: .leading, spacing: 4) {
+                Text(param.name)
+                Picker(param.name, selection: $value) {
+                    ForEach(options, id: \.self) { option in
+                        Text(option.label).tag(option.value)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
         }
     }
 

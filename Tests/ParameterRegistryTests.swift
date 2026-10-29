@@ -27,6 +27,8 @@ final class ParameterRegistryTests: XCTestCase {
         XCTAssertEqual(registry.value(.testPattern), 0)
         registry.set(.outputTargetFPS, 41)
         XCTAssertEqual(registry.value(.outputTargetFPS), 30)
+        registry.set(.outputTargetFPS, 28)
+        XCTAssertEqual(registry.value(.outputTargetFPS), 27.5)
         registry.set(.outputTargetFPS, .nan)
         XCTAssertEqual(registry.value(.outputTargetFPS), 60)
     }

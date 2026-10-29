@@ -36,3 +36,26 @@ final class ParticleGridTests: XCTestCase {
         XCTAssertEqual(MemoryLayout<ParticleUniforms>.stride % 16, 0)
     }
 }
+
+final class PaletteTests: XCTestCase {
+    func testHexParsing() {
+        XCTAssertEqual(Palette.rgb(hex: "#FF7518"), SIMD3(255, 117, 24))
+        XCTAssertEqual(Palette.rgb(hex: "3B0A57"), SIMD3(59, 10, 87))
+    }
+
+    func testGradientHitsStopsAndClamps() {
+        let p = Palette("Test", [(0, "#000000"), (0.5, "#FF0000"), (1, "#FFFFFF")])
+        XCTAssertEqual(p.color(at: 0), SIMD3(0, 0, 0))
+        XCTAssertEqual(p.color(at: 0.5), SIMD3(1, 0, 0))
+        XCTAssertEqual(p.color(at: 0.25).x, 0.5, accuracy: 1e-5)
+        XCTAssertEqual(p.color(at: 2), SIMD3(1, 1, 1))
+        XCTAssertEqual(p.color(at: -1), SIMD3(0, 0, 0))
+    }
+
+    @MainActor
+    func testPaletteParameterCoversEveryPalette() {
+        let param = ParameterRegistry.definition(.colorPalette)
+        guard case .choice(let options) = param.kind else { return XCTFail("palette should be a choice") }
+        XCTAssertEqual(options.map(\.label), HalloweenPalettes.all.map(\.name))
+    }
+}
