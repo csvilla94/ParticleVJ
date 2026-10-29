@@ -34,25 +34,12 @@ struct ParamPanel: View {
         ("Test signal", [.testPattern, .testHueSpeed, .testBrightness]),
     ]
 
-    /// Collapsed boxes, remembered between launches (titles, separated by "|").
-    @AppStorage("paramPanel.collapsed") private var collapsedRaw = ""
-
-    private func collapsed(_ title: String) -> Binding<Bool> {
-        Binding(
-            get: { collapsedRaw.split(separator: "|").contains(Substring(title)) },
-            set: { isCollapsed in
-                var set = Set(collapsedRaw.split(separator: "|").map(String.init))
-                if isCollapsed { set.insert(title) } else { set.remove(title) }
-                collapsedRaw = set.sorted().joined(separator: "|")
-            })
-    }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                PanelBox(title: "Presets", collapsed: collapsed("Presets")) { PresetPanel(showsTitle: false) }
+                PanelBox(title: "Presets") { PresetPanel(showsTitle: false) }
                 ForEach(Self.sections, id: \.title) { section in
-                    PanelBox(title: section.title, collapsed: collapsed(section.title)) {
+                    PanelBox(title: section.title) {
                         ForEach(section.ids.filter(isVisible), id: \.self) { id in
                             row(ParameterRegistry.definition(id))
                         }
@@ -347,11 +334,18 @@ struct ParamControl: View {
     }
 }
 
-/// A titled, collapsible box grouping related controls (right panel).
+/// A titled, collapsible box grouping related controls (both side panels). Each box remembers
+/// whether it's collapsed between launches, keyed by its title.
 struct PanelBox<Content: View>: View {
     let title: String
-    @Binding var collapsed: Bool
-    @ViewBuilder let content: () -> Content
+    @AppStorage private var collapsed: Bool
+    private let content: () -> Content
+
+    init(title: String, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+        _collapsed = AppStorage(wrappedValue: false, "panelBox.collapsed." + title)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

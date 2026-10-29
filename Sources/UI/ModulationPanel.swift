@@ -15,7 +15,7 @@ struct ModulationPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Modulation").font(.headline)
+                OpenGraphLink()
                 Spacer()
                 Menu {
                     Section("Audio") {
@@ -35,8 +35,6 @@ struct ModulationPanel: View {
                 .fixedSize()
                 .accessibilityLabel("Add a source")
             }
-
-            OpenGraphLink()
 
             if modMatrix.routes.isEmpty {
                 Text("Nothing is modulated yet. Add a source here, or right-click a slider on the right and choose Modulate with.")

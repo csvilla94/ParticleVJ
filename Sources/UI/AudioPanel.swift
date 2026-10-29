@@ -7,8 +7,6 @@ struct AudioPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Audio").font(.headline)
-
             Picker("Input", selection: Binding(get: { audio.choice }, set: { audio.select($0) })) {
                 Text("None").tag(AudioSourceChoice.none)
                 if AudioCapture.systemAudioSupported {
@@ -33,43 +31,12 @@ struct AudioPanel: View {
                 LiveLevelMeter()
                 control(.audioGain)
 
-                TempoControls()
-
-                Text("Bands").font(.subheadline.weight(.semibold)).padding(.top, 4)
-                ForEach(AudioBand.allCases, id: \.rawValue) { band in
-                    LiveBandMeter(band: band, range: bandRange(band))
-                }
-                DisclosureGroup("Band settings") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        control(.audioEdgeLowMid)
-                        control(.audioEdgeMidHigh)
-                        ForEach(AudioBand.allCases, id: \.rawValue) { band in
-                            DisclosureGroup(band.name) {
-                                VStack(alignment: .leading, spacing: 10) {
-                                    ForEach(AudioBand.Setting.allCases, id: \.self) { setting in
-                                        control(band.id(setting))
-                                    }
-                                }
-                                .padding(.top, 6)
-                            }
-                        }
-                    }
-                    .padding(.top, 6)
-                }
             }
         }
     }
 
     private func control(_ id: ParamID) -> some View {
         ParamControl(param: ParameterRegistry.definition(id), value: registry.binding(for: id))
-    }
-
-    /// "20–150 Hz", from the edge settings.
-    private func bandRange(_ band: AudioBand) -> String {
-        let edges = [BandAnalyzer.lowestHz, registry.value(.audioEdgeLowMid), registry.value(.audioEdgeMidHigh),
-                     BandAnalyzer.highestHz]
-        func hz(_ f: Float) -> String { f >= 1000 ? String(format: "%gk", (f / 100).rounded() / 10) : String(Int(f)) }
-        return "\(hz(edges[band.rawValue]))–\(hz(edges[band.rawValue + 1])) Hz"
     }
 
     @ViewBuilder private var status: some View {
@@ -192,7 +159,7 @@ private struct LiveBandMeter: View {
 
 /// Tempo: the BPM and a beat light per beat of the bar, Detect or Manual / tap, ½× / 2× for a
 /// half- or double-time guess, and the range detected tempos fold into.
-private struct TempoControls: View {
+struct TempoControls: View {
     @EnvironmentObject private var registry: ParameterRegistry
     @EnvironmentObject private var state: AppState
     @State private var taps: [Date] = []
@@ -201,7 +168,6 @@ private struct TempoControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Tempo").font(.subheadline.weight(.semibold)).padding(.top, 4)
             HStack(spacing: 10) {
                 LiveTempoReadout()
                 Spacer()
@@ -246,7 +212,9 @@ private struct LiveTempoReadout: View {
         HStack(spacing: 8) {
             Text(tempo.bpm > 0 ? String(format: "%.1f", tempo.bpm) : "–")
                 .font(.title3.monospacedDigit().weight(.semibold))
-            Text("BPM").font(.caption).foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+            Text("BPM").font(.caption).foregroundStyle(.secondary).fixedSize()
             HStack(spacing: 3) {
                 ForEach(0..<4, id: \.self) { i in
                     Circle()
@@ -256,10 +224,52 @@ private struct LiveTempoReadout: View {
                 }
             }
             if tempo.bpm > 0, tempo.confidence < 0.2 {
-                Text("unsure").font(.caption).foregroundStyle(.orange)
+                Text("unsure").font(.caption).foregroundStyle(.orange).fixedSize()
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tempo.bpm > 0 ? String(format: "Tempo %.0f BPM", tempo.bpm) : "Tempo unknown")
+    }
+}
+
+/// The three bands: live meters (level bar, hit light, dB) and their settings.
+struct BandsPanel: View {
+    @EnvironmentObject private var registry: ParameterRegistry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(AudioBand.allCases, id: \.rawValue) { band in
+                LiveBandMeter(band: band, range: bandRange(band))
+            }
+            DisclosureGroup("Band settings") {
+                VStack(alignment: .leading, spacing: 10) {
+                    control(.audioEdgeLowMid)
+                    control(.audioEdgeMidHigh)
+                    ForEach(AudioBand.allCases, id: \.rawValue) { band in
+                        DisclosureGroup(band.name) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                ForEach(AudioBand.Setting.allCases, id: \.self) { setting in
+                                    control(band.id(setting))
+                                }
+                            }
+                            .padding(.top, 6)
+                        }
+                    }
+                }
+                .padding(.top, 6)
+            }
+        }
+    }
+
+    private func control(_ id: ParamID) -> some View {
+        ParamControl(param: ParameterRegistry.definition(id), value: registry.binding(for: id))
+    }
+
+    /// "20–150 Hz", from the edge settings.
+    private func bandRange(_ band: AudioBand) -> String {
+        let edges = [BandAnalyzer.lowestHz, registry.value(.audioEdgeLowMid), registry.value(.audioEdgeMidHigh),
+                     BandAnalyzer.highestHz]
+        func hz(_ f: Float) -> String { f >= 1000 ? String(format: "%gk", (f / 100).rounded() / 10) : String(Int(f)) }
+        return "\(hz(edges[band.rawValue]))–\(hz(edges[band.rawValue + 1])) Hz"
     }
 }
