@@ -21,7 +21,7 @@ struct MainView: View {
                 Group {
                     if let loop = state.renderLoop {
                         PreviewView(target: loop.preview.target, navigator: navigator)
-                            .help("Left-drag: tumble · Middle-drag: pan · Right-drag or scroll: dolly · H: home")
+                            .help("Left-drag: rotate · Right-drag: pan · Middle-drag or scroll: zoom · H: home")
                     } else {
                         Text(state.startupError ?? "Starting…")
                             .foregroundStyle(.secondary)

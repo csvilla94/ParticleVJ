@@ -1,8 +1,8 @@
 import AppKit
 
-/// Mouse navigation on the preview, the way TouchDesigner's geometry viewer does it:
-/// left-drag tumbles (Angle / Tilt), middle-drag pans (the image follows the cursor),
-/// right-drag and the scroll wheel dolly (Distance), H homes to the flat front view.
+/// Mouse navigation on the preview, the way TouchDesigner's viewer does it (reference 2):
+/// left-drag tumbles (Angle / Tilt), right-drag pans (the image follows the cursor),
+/// middle-drag left/right and the scroll wheel zoom (Distance), H homes to the flat front view.
 /// Trackpad: Shift-drag pans, Option-drag dollies, pinch dollies.
 /// Everything goes through the parameter registry, so audio modulation and the orbit LFO
 /// still add on top, presets save the result, and the sliders follow.
@@ -27,8 +27,8 @@ final class CameraNavigator {
 
     static func mode(button: Int, modifiers: NSEvent.ModifierFlags) -> Mode {
         switch button {
-        case 2: return .pan                      // middle
-        case 1: return .dolly                    // right (and Control-click)
+        case 2: return .dolly                    // middle
+        case 1: return .pan                      // right (and Control-click)
         default:
             if modifiers.contains(.shift) { return .pan }
             if modifiers.contains(.option) { return .dolly }
@@ -53,7 +53,7 @@ final class CameraNavigator {
             add(.cameraPanX, Float(dx) * unitsPerPoint)
             add(.cameraPanY, Float(dy) * unitsPerPoint)
         case .dolly:
-            // Right or up moves in.
+            // Dragging right (or up) zooms in.
             dolly(by: Float(dx + dy) * Self.dollyPerPoint)
         }
     }

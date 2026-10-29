@@ -79,8 +79,8 @@ final class CameraNavigatorTests: XCTestCase {
 
     func testButtonsMapLikeTouchDesigner() {
         XCTAssertEqual(CameraNavigator.mode(button: 0, modifiers: []), .tumble)
-        XCTAssertEqual(CameraNavigator.mode(button: 2, modifiers: []), .pan, "middle-drag pans")
-        XCTAssertEqual(CameraNavigator.mode(button: 1, modifiers: []), .dolly)
+        XCTAssertEqual(CameraNavigator.mode(button: 2, modifiers: []), .dolly, "middle-drag zooms (reference 2)")
+        XCTAssertEqual(CameraNavigator.mode(button: 1, modifiers: []), .pan, "right-drag pans (reference 2)")
         XCTAssertEqual(CameraNavigator.mode(button: 0, modifiers: .shift), .pan, "trackpad")
         XCTAssertEqual(CameraNavigator.mode(button: 0, modifiers: .option), .dolly, "trackpad")
     }
