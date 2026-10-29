@@ -17,7 +17,9 @@ final class AppState: ObservableObject {
     let audio: AudioCapture
     let modMatrix: ModMatrix
     let presets: PresetStore
-    @Published private(set) var stats = FrameStats()
+    /// The render loop's stats, refreshed ~30× a second. Its own object, so only the views
+    /// that show live values re-render that often (the whole window did, making sliders lag).
+    let live = LiveStats()
     @Published private(set) var startupError: String?
     /// The name Resolume lists under Sources → Syphon. Text, so it's an output setting
     /// rather than a registry parameter.
@@ -134,7 +136,7 @@ final class AppState: ObservableObject {
 
     private func refreshStats() {
         guard let loop = renderLoop else { return }
-        stats = loop.stats.get()
+        live.stats = loop.stats.get()
     }
 
     private func shutdown() {
@@ -144,4 +146,10 @@ final class AppState: ObservableObject {
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
     }
+}
+
+/// Live render stats for the UI. Observe this (not AppState) to follow meters and modulation.
+@MainActor
+final class LiveStats: ObservableObject {
+    @Published var stats = FrameStats()
 }

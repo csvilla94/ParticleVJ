@@ -6,9 +6,9 @@ import SwiftUI
 /// to edit). It edits the same routes as the Modulation list.
 struct ModGraphView: View {
     static let windowID = "modgraph"
-    @EnvironmentObject private var state: AppState
+    @EnvironmentObject private var live: LiveStats
 
-    var body: some View { ModGraphContent(stats: state.stats) }
+    var body: some View { ModGraphContent(stats: live.stats) }
 
     static func color(_ band: AudioBand) -> Color {
         switch band {

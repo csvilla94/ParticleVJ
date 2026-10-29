@@ -4,7 +4,6 @@ import SwiftUI
 struct AudioPanel: View {
     @EnvironmentObject private var audio: AudioCapture
     @EnvironmentObject private var registry: ParameterRegistry
-    @EnvironmentObject private var state: AppState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -31,12 +30,12 @@ struct AudioPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if audio.choice != .none {
-                LevelMeter(levels: state.stats.audio)
+                LiveLevelMeter()
                 control(.audioGain)
 
                 Text("Bands").font(.subheadline.weight(.semibold)).padding(.top, 4)
                 ForEach(AudioBand.allCases, id: \.rawValue) { band in
-                    BandMeter(band: band, bands: state.stats.bands, range: bandRange(band))
+                    LiveBandMeter(band: band, range: bandRange(band))
                 }
                 DisclosureGroup("Band settings") {
                     VStack(alignment: .leading, spacing: 10) {
@@ -175,4 +174,16 @@ private struct BandMeter: View {
         .accessibilityLabel("\(band.name) band")
         .accessibilityValue(String(format: "level %.0f percent", bands.level[i] * 100))
     }
+}
+
+private struct LiveLevelMeter: View {
+    @EnvironmentObject private var live: LiveStats
+    var body: some View { LevelMeter(levels: live.stats.audio) }
+}
+
+private struct LiveBandMeter: View {
+    let band: AudioBand
+    let range: String
+    @EnvironmentObject private var live: LiveStats
+    var body: some View { BandMeter(band: band, bands: live.stats.bands, range: range) }
 }

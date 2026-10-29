@@ -8,7 +8,7 @@ struct MainView: View {
     private var navigator: CameraNavigator {
         let state = self.state
         return CameraNavigator(registry: state.registry) {
-            CGSize(width: max(state.stats.outputWidth, 1), height: max(state.stats.outputHeight, 1))
+            CGSize(width: max(state.live.stats.outputWidth, 1), height: max(state.live.stats.outputHeight, 1))
         }
     }
 
@@ -40,7 +40,13 @@ struct MainView: View {
                     .frame(width: 300)
             }
             Divider()
-            StatusBar(stats: state.stats)
+            LiveStatusBar()
         }
     }
+}
+
+/// The status bar is the only part of the main window that follows the stats every refresh.
+private struct LiveStatusBar: View {
+    @EnvironmentObject private var live: LiveStats
+    var body: some View { StatusBar(stats: live.stats) }
 }

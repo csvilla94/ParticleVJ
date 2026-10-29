@@ -14,6 +14,7 @@ struct ParticleVJApp: App {
                 .environmentObject(delegate.state.audio)
                 .environmentObject(delegate.state.modMatrix)
                 .environmentObject(delegate.state.presets)
+                .environmentObject(delegate.state.live)
                 .frame(minWidth: 1100, minHeight: 600)
         }
         .defaultSize(width: 1600, height: 900)
@@ -39,7 +40,7 @@ struct ParticleVJApp: App {
         // Node view of the modulation routes, e.g. on a second screen during a set.
         Window("Modulation Graph", id: ModGraphView.windowID) {
             ModGraphView()
-                .environmentObject(delegate.state)
+                .environmentObject(delegate.state.live)
                 .environmentObject(delegate.state.registry)
                 .environmentObject(delegate.state.modMatrix)
         }

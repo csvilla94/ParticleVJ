@@ -3,7 +3,6 @@ import SwiftUI
 /// Builds a control for every registered parameter. Controls only talk to the registry.
 struct ParamPanel: View {
     @EnvironmentObject private var registry: ParameterRegistry
-    @EnvironmentObject private var state: AppState
     @EnvironmentObject private var modMatrix: ModMatrix
 
     /// Sections shown here; `video.*` parameters live in the source panel.
@@ -25,9 +24,16 @@ struct ParamPanel: View {
                 ForEach(Self.groups, id: \.id) { group in
                     Text(group.title).font(.headline)
                     ForEach(ParameterRegistry.definitions.filter { $0.id.group == group.id && isVisible($0.id) }) { param in
-                        ParamControl(param: param, value: registry.binding(for: param.id),
-                                     modulated: modulatedValue(param))
-                            .disabled(!isActive(param.id))
+                        Group {
+                            // Only a modulated slider follows the live stats (30× a second);
+                            // the panel itself doesn't, so it isn't rebuilt on every refresh.
+                            if isModulated(param.id) {
+                                LiveParamControl(param: param, value: registry.binding(for: param.id))
+                            } else {
+                                ParamControl(param: param, value: registry.binding(for: param.id))
+                            }
+                        }
+                        .disabled(!isActive(param.id))
                             .contextMenu { if param.modulatable { modulateMenu(param) } }
                     }
                     if group.id == "output" {
@@ -44,12 +50,8 @@ struct ParamPanel: View {
         }
     }
 
-    /// The live value when an enabled route targets this parameter.
-    private func modulatedValue(_ param: Parameter) -> Float? {
-        guard modMatrix.routes.contains(where: { $0.target == param.id && $0.enabled }) else { return nil }
-        let i = ParameterRegistry.index(of: param.id)
-        let offset = state.stats.modulation.indices.contains(i) ? state.stats.modulation[i] : 0
-        return param.sanitize(registry.value(param.id) + offset)
+    private func isModulated(_ id: ParamID) -> Bool {
+        modMatrix.routes.contains { $0.target == id && $0.enabled }
     }
 
     /// Right-click → Modulate with → a source: adds a route at +25 % of the range.
@@ -131,10 +133,10 @@ private struct PaletteTile: View {
 
 /// What the AI depth model is doing, from the render loop's stats.
 private struct AIDepthStatus: View {
-    @EnvironmentObject private var state: AppState
+    @EnvironmentObject private var live: LiveStats
 
     var body: some View {
-        let s = state.stats
+        let s = live.stats
         Group {
             switch s.depthState {
             case .none, .idle?, .loading?:
@@ -185,6 +187,19 @@ private struct SyphonNameField: View {
         }
         .onAppear { draft = state.syphonName }
         .onChange(of: state.syphonName) { _, name in draft = name }
+    }
+}
+
+/// A slider an audio route is moving: shows its live value from the render loop's stats.
+private struct LiveParamControl: View {
+    let param: Parameter
+    @Binding var value: Float
+    @EnvironmentObject private var live: LiveStats
+
+    var body: some View {
+        let i = ParameterRegistry.index(of: param.id)
+        let offset = live.stats.modulation.indices.contains(i) ? live.stats.modulation[i] : 0
+        ParamControl(param: param, value: $value, modulated: param.sanitize(value + offset))
     }
 }
 
