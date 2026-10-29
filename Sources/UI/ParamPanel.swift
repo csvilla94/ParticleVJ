@@ -4,12 +4,20 @@ import SwiftUI
 struct ParamPanel: View {
     @EnvironmentObject private var registry: ParameterRegistry
 
+    /// Sections shown here; `video.*` parameters live in the source panel.
+    private static let groups: [(id: String, title: String)] = [
+        ("test", "Test signal"),
+        ("output", "Output"),
+    ]
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Test signal").font(.headline)
-                ForEach(ParameterRegistry.definitions) { param in
-                    ParamControl(param: param, value: binding(for: param.id))
+                ForEach(Self.groups, id: \.id) { group in
+                    Text(group.title).font(.headline)
+                    ForEach(ParameterRegistry.definitions.filter { $0.id.group == group.id }) { param in
+                        ParamControl(param: param, value: registry.binding(for: param.id))
+                    }
                 }
                 Button("Reset all") { registry.resetAll() }
             }
@@ -17,13 +25,15 @@ struct ParamPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
+}
 
-    private func binding(for id: ParamID) -> Binding<Float> {
-        Binding(get: { registry.value(id) }, set: { registry.set(id, $0) })
+extension ParameterRegistry {
+    func binding(for id: ParamID) -> Binding<Float> {
+        Binding(get: { self.value(id) }, set: { self.set(id, $0) })
     }
 }
 
-private struct ParamControl: View {
+struct ParamControl: View {
     let param: Parameter
     @Binding var value: Float
 

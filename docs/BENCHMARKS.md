@@ -24,3 +24,29 @@ so orientation and channel order are correct as received over Syphon.
 | Window minimized | 60.0 | 0.20 ms | 0.16 ms | 0 (skipped) | 0.13 ms |
 
 Resolume Arena receives the output correctly (owner check, 2026-10-28). No frame-rate numbers taken inside Resolume.
+
+## M1.2 Video
+2026-10-28, M3 Max, macOS 26.6.2, Xcode 27.1. Test clips from `Tools/make-test-video.sh`
+(frame number stamped in each frame), 3840×2160 output at 60 fps. Resolume Arena was
+running and sharing the GPU during these runs.
+
+### Frame accuracy (in-app counter, `PVJ_VIDEO_DIAG=1`, 5 s windows)
+| Clip | New frames/s | Skips | Repeats | Notes |
+|---|---|---|---|---|
+| HEVC 4K60, 90 s, 4 loops | 60.00 | 0 | 0 mid-clip; 1–2 at each loop seam | gapless loop (AVPlayerLooper) |
+| HEVC 4K60, window minimized, 60 s | 60.00 | 0 | 2 per loop seam | Syphon: 3601 frames in 60.0 s |
+| H.264 4K30 | 30.0 | 0 | each frame shown twice (expected at 60 Hz) | |
+| ProRes Proxy 4K30 | 30.0 | 0 | each frame shown twice (expected at 60 Hz) | |
+
+Before the looper, a seek-based loop held 4–5 frames at every seam.
+Toggling Loop mid-playback holds the picture for ~8 frames and steps back 1 frame.
+
+### Cost, Release build, HEVC 4K60 playing (status bar, from a screenshot)
+| FPS | GPU total | Source pass | Preview pass | CPU encode | Process CPU | VT decoder |
+|---|---|---|---|---|---|---|
+| 60.0 | 1.02 ms | 0.19 ms | 0.09 ms | 0.30 ms | 31–38 % of a core | ~6 % |
+
+The Syphon probe without `--counter` measured 57–58 fps with the window visible and 60.0 fps
+minimized; the in-app counters showed 60.0 throughout, so the shortfall is likely the probe
+missing notifications, but it was not proven.
+

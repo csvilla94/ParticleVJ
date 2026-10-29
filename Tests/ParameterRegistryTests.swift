@@ -37,4 +37,12 @@ final class ParameterRegistryTests: XCTestCase {
         registry.resetAll()
         XCTAssertEqual(registry.value(.testHueSpeed), ParameterRegistry.definition(.testHueSpeed).defaultValue)
     }
+
+    func testVideoLoopDefaultsOnAndGroupsByPrefix() {
+        let registry = ParameterRegistry()
+        XCTAssertEqual(registry.value(.videoLoop), 1)
+        XCTAssertEqual(ParamID.videoLoop.group, "video")
+        XCTAssertEqual(ParamID.testPattern.group, "test")
+        XCTAssertEqual(ParamID.outputTargetFPS.group, "output")
+    }
 }

@@ -14,6 +14,9 @@ struct StatusBar: View {
             }
             item("CPU", String(format: "%.2f ms", stats.cpuMs))
             item("Particles", stats.particleCount.formatted())
+            if stats.hasVideo {
+                item("Video", String(format: "%d×%d · %.1f fps", stats.videoWidth, stats.videoHeight, stats.videoFPS))
+            }
             if stats.droppedFrames > 0 {
                 item("Dropped", "\(stats.droppedFrames)", warn: true)
             }

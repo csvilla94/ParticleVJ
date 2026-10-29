@@ -26,6 +26,11 @@ xcodebuild -project ParticleVJ.xcodeproj -scheme ParticleVJ -configuration Debug
 - After every change: regenerate if `project.yml` changed, build, and fix **all** errors and shader compile errors before reporting a task done.
 - Treat new warnings as bugs unless there's a stated reason.
 
+## Test tools
+- `Tools/make-test-video.sh`: makes 4K test clips (HEVC 60, H.264 30, ProRes 30) with the frame number stamped in each frame, into `build/testmedia/` (needs ffmpeg).
+- `Tools/syphon-probe.swift`: a Syphon client like Resolume; counts frames and checks pixels. Build instructions are in its header.
+- `PVJ_VIDEO_DIAG=1` (e.g. `open --env PVJ_VIDEO_DIAG=1 --stderr build/app.err -a ParticleVJ clip.mov`) makes the app log, every 5 s, how many stamped frames it showed, repeated, or skipped. This is the reliable smoothness check; the probe can't tell skips from its own read timing at 60 fps.
+
 ## Hard rules
 1. **No CPU-side particle simulation.** Particles live in GPU-private buffers and are only touched by compute kernels.
 2. **No per-frame CPU→GPU uploads** except the uniform/param snapshot. Video arrives zero-copy via `CVMetalTextureCache`.
@@ -57,7 +62,7 @@ Do not start the next phase until the current one is complete and confirmed by t
 `docs/references/` holds screenshots/clips from the owner's two reference videos. The videos have not been analyzed yet; don't invent observations about them. Ask the owner for references before Phase 3 look-development.
 
 ## Status
-- **Current:** Phase 1, Milestone 1.2 (Video), not started. Waiting for the owner to say go.
+- **Current:** Phase 1, Milestone 1.2 (Video). Built and verified on the Max machine (see `docs/BENCHMARKS.md`): HEVC/H.264/ProRes 4K play frame-accurately at 60 fps output with 0 skipped frames, gapless looping, play/pause/scrub/loop toggle, open via button, drag onto preview, or `open -a ParticleVJ clip.mov`. **Waiting on the owner** to confirm in Resolume with real clips before M1.2 is done.
 - **Done:** Milestone 1.1 (Skeleton + Syphon), confirmed by the owner in Resolume on 2026-10-28. Clean Debug and Release builds with Xcode 27.1, 4/4 unit tests, 3840×2160 at 60 fps over Syphon including 60 s minimized. Preview presents on its own thread (`PreviewPresenter`) because `nextDrawable()` blocks for background windows.
 - **Also done:** architecture and plan; `docs/HARDWARE.md`; XcodeGen project with Syphon built as a framework target from the submodule (XcodeGen can't parse Syphon's own `.xcodeproj`, so it isn't referenced).
 - **Missing:** `docs/SPEC.md` was not provided.

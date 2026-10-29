@@ -14,12 +14,13 @@ typedef uint32_t PVUInt;
 /// Per-frame snapshot written once by the render thread into a triple-buffered uniform buffer.
 typedef struct {
     vector_uint2 outputSize;   // output texture size in pixels
+    vector_uint2 videoSize;    // source video size in pixels (0 when no video)
     float time;              // seconds since the render loop started
     float hueSpeed;          // test signal: hue cycles per second
     float brightness;        // test signal: 0..1, linear
     PVUInt testPattern;      // 1 = draw orientation / gamma overlay
+    PVUInt hasVideo;         // 1 = draw the video texture instead of the test signal
     PVUInt frameIndex;
-    PVUInt _pad;
 } FrameUniforms;
 
 /// Maps the output texture into the preview drawable (aspect fit, in NDC).
@@ -35,6 +36,7 @@ typedef enum {
 
 typedef enum {
     TextureIndexSource = 0,
+    TextureIndexVideo = 1,
 } TextureIndex;
 
 #endif /* ShaderTypes_h */

@@ -27,18 +27,33 @@ static float3 linearToSRGB(float3 c) {
     return select(1.055 * pow(c, 1.0 / 2.4) - 0.055, c * 12.92, c <= 0.0031308);
 }
 
-// M1.1 output pass: animated color field, plus an optional overlay to verify
-// orientation (marker top-left, arrow pointing up), alpha, and gamma in Resolume.
-// Writes sRGB-encoded values into the bgra8Unorm output texture.
-fragment float4 testSignalFragment(FullscreenOut in [[stage_in]],
-                                   constant FrameUniforms &u [[buffer(BufferIndexFrameUniforms)]]) {
+// Output pass: the source video (aspect-fit, letterboxed) or, with no video loaded, an
+// animated color field. An optional overlay checks orientation (marker top-left, arrow
+// pointing up), alpha, and gamma in Resolume.
+// Video arrives as BGRA with the source's transfer curve already applied, which is what
+// the bgra8Unorm output stores, so it passes through unconverted.
+fragment float4 sourceFragment(FullscreenOut in [[stage_in]],
+                               constant FrameUniforms &u [[buffer(BufferIndexFrameUniforms)]],
+                               texture2d<float> video [[texture(TextureIndexVideo)]]) {
     float2 uv = in.uv;
     float2 px = uv * float2(u.outputSize);
     float t = u.time;
+    float4 out;
 
-    float hue = fract(t * u.hueSpeed + uv.x * 0.25 + 0.1 * sin(uv.y * 6.2831 + t));
-    float3 lin = hsv2rgb(float3(hue, 0.85, 1.0)) * u.brightness;
-    float4 out = float4(linearToSRGB(lin), 1.0);
+    if (u.hasVideo != 0) {
+        float2 outSize = float2(u.outputSize);
+        float2 vidSize = float2(u.videoSize);
+        float scale = min(outSize.x / vidSize.x, outSize.y / vidSize.y);
+        float2 fitted = vidSize * scale;
+        float2 vuv = (px - (outSize - fitted) * 0.5) / fitted;
+        constexpr sampler s(filter::linear, address::clamp_to_edge);
+        bool inside = all(vuv >= 0.0) && all(vuv <= 1.0);
+        out = inside ? float4(video.sample(s, vuv).rgb, 1.0) : float4(0.0, 0.0, 0.0, 1.0);
+    } else {
+        float hue = fract(t * u.hueSpeed + uv.x * 0.25 + 0.1 * sin(uv.y * 6.2831 + t));
+        float3 lin = hsv2rgb(float3(hue, 0.85, 1.0)) * u.brightness;
+        out = float4(linearToSRGB(lin), 1.0);
+    }
 
     if (u.testPattern != 0) {
         float s = float(u.outputSize.y) / 1080.0;   // pattern scales with output height

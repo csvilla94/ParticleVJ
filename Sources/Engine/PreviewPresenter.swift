@@ -45,9 +45,11 @@ final class PreviewPresenter {
     func notifyFrameCommitted() { frameReady.signal() }
 
     /// True if a preview frame was presented in the last quarter second. Non-blocking.
+    /// The preview thread can stamp `lastPresented` after the caller read `now`, so a
+    /// stamp later than `now` counts as presenting (and must not underflow).
     func isPresenting(now: UInt64) -> Bool {
         guard let last = lastPresented.tryGet(), last > 0 else { return false }
-        return now - last < FrameClock.ticks(seconds: 0.25)
+        return last >= now || now - last < FrameClock.ticks(seconds: 0.25)
     }
 
     private func run() {

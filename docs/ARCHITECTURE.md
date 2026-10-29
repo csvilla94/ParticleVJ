@@ -24,6 +24,7 @@
 | Color | Accumulate in linear `rgba16Float` HDR → post → tonemap to `bgra8Unorm` output | Additive particles need headroom; bloom needs HDR; Syphon gets a standard 8-bit texture |
 | Video | `AVPlayer` + `AVPlayerItemVideoOutput` (IOSurface/Metal-compatible buffers) + `CVMetalTextureCache` | Hardware decode (VideoToolbox media engines, ProRes included on Max chips) with zero-copy textures |
 | A/V sync | Pull the video frame for the host time of the frame being rendered (`itemTime(forHostTime:)`) | Particles and source video stay locked |
+| Looping | `AVQueuePlayer` + `AVPlayerLooper`, one video output per queued copy; the render thread reads only the playing item's output, switched from the `currentItem` observer without a main-thread hop | Seek-based looping held 4–5 frames at every seam; reading every queued output mixed in pre-decoded frames from the next copy (found in M1.2) |
 | Audio (Phase 2) | `AVAudioEngine` input tap → lock-free ring buffer → vDSP FFT on its own thread → atomic band snapshot | Render thread reads one small struct per frame and never waits |
 | Parameters | Central **Parameter Registry** from day one (id, range, default, unit, modulatable flag) | One source of truth for UI, presets, randomizer, mod matrix, MIDI/OSC |
 | Output | `SyphonMetalServer`, publishing on the same command buffer | One GPU blit into an IOSurface; no CPU readback |

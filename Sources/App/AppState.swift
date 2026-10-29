@@ -10,7 +10,8 @@ final class AppState: ObservableObject {
     static let outputHeight = 2160
     static let syphonName = "ParticleVJ"
 
-    let registry = ParameterRegistry()
+    let registry: ParameterRegistry
+    let videoPlayer: VideoPlayer
     @Published private(set) var stats = FrameStats()
     @Published private(set) var startupError: String?
 
@@ -20,12 +21,16 @@ final class AppState: ObservableObject {
     private var terminateObserver: NSObjectProtocol?
 
     init() {
+        let registry = ParameterRegistry()
+        self.registry = registry
+        videoPlayer = VideoPlayer(registry: registry)
         do {
             let gpu = try GPUContext()
             let renderer = try Renderer(gpu: gpu, outputWidth: Self.outputWidth, outputHeight: Self.outputHeight,
                                         framesInFlight: RenderLoop.framesInFlight)
             let syphon = SyphonOutput(name: Self.syphonName, device: gpu.device)
-            let loop = RenderLoop(renderer: renderer, syphon: syphon, params: registry.snapshotBox)
+            let loop = RenderLoop(renderer: renderer, syphon: syphon, params: registry.snapshotBox,
+                                  video: videoPlayer.sourceBox)
             renderLoop = loop
 
             // Stops App Nap and timer throttling while we're live.

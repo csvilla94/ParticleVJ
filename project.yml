@@ -161,6 +161,14 @@ targets:
   ParticleVJ:
     type: application
     platform: macOS
+    info:
+      path: Sources/App/Info.plist
+      properties:
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Movie
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.movie]
     sources:
       - path: Sources
       - path: Shaders
@@ -175,6 +183,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.particlevj.ParticleVJ
         PRODUCT_NAME: ParticleVJ
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Sources/App/Info.plist
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.entertainment
         INFOPLIST_KEY_NSPrincipalClass: NSApplication
         MARKETING_VERSION: "0.1.0"

@@ -7,6 +7,12 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case testBrightness = "test.brightness"
     case testPattern = "test.pattern"
     case outputTargetFPS = "output.targetFPS"
+    case videoLoop = "video.loop"
+}
+
+extension ParamID {
+    /// Section a parameter is shown under, from its id prefix.
+    var group: String { String(rawValue.prefix(while: { $0 != "." })) }
 }
 
 enum ParamUnit: String, Sendable {
@@ -64,9 +70,11 @@ extension Parameter {
                   unit: .hertz, modulatable: true),
         Parameter(.testBrightness, name: "Brightness", range: 0...1, default: 0.8,
                   modulatable: true),
-        Parameter(.testPattern, name: "Test pattern", range: 0...1, default: 1,
+        Parameter(.testPattern, name: "Test pattern", range: 0...1, default: 0,
                   modulatable: false, kind: .toggle),
         Parameter(.outputTargetFPS, name: "Target FPS", range: 30...60, default: 60,
                   unit: .fps, modulatable: false, kind: .choice([30, 60])),
+        Parameter(.videoLoop, name: "Loop", range: 0...1, default: 1,
+                  modulatable: false, kind: .toggle),
     ]
 }

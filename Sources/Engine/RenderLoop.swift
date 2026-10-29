@@ -16,6 +16,11 @@ struct FrameStats: Sendable {
     var syphonHasClients = false
     var previewVisible = false
     var droppedFrames = 0
+    var hasVideo = false
+    var videoWidth = 0
+    var videoHeight = 0
+    /// Distinct decoded video frames shown per second (should match the clip's frame rate).
+    var videoFPS: Double = 0
 }
 
 /// Where the preview should be presented. Set by the main thread; the render
@@ -38,14 +43,17 @@ final class RenderLoop {
     let stats = TryLockBox(FrameStats())
 
     private let params: TryLockBox<ParamSnapshot>
+    private let video: TryLockBox<FileVideoSource?>
     private let running = TryLockBox(false)
     private let inFlight = DispatchSemaphore(value: RenderLoop.framesInFlight)
     private var thread: Thread?
 
-    init(renderer: Renderer, syphon: SyphonOutput, params: TryLockBox<ParamSnapshot>) {
+    init(renderer: Renderer, syphon: SyphonOutput, params: TryLockBox<ParamSnapshot>,
+         video: TryLockBox<FileVideoSource?>) {
         self.renderer = renderer
         self.syphon = syphon
         self.params = params
+        self.video = video
         perf = PerfMonitor(device: renderer.gpu.device, framesInFlight: Self.framesInFlight)
         preview = PreviewPresenter(renderer: renderer, perf: perf)
     }
@@ -71,6 +79,12 @@ final class RenderLoop {
     private func run() {
         var clock = FrameClock()
         var snapshot = params.get()
+        var videoSource: FileVideoSource?
+        var videoFrame: VideoFrame?
+        var videoFramesThisWindow = 0
+        var videoFPS = 0.0
+        var lastVideoWindow = FrameClock.now()
+        let videoDiag = VideoFrameDiagnostics.enabled ? VideoFrameDiagnostics() : nil
         var frameIndex: UInt32 = 0
         var slot = 0
         var dropped = 0
@@ -86,6 +100,10 @@ final class RenderLoop {
         while running.tryGet() ?? true {
             autoreleasepool {
                 if let s = params.tryGet() { snapshot = s }
+                if let v = video.tryGet(), v !== videoSource {
+                    videoSource = v
+                    videoFrame = nil
+                }
                 let targetFPS = Double(snapshot[.outputTargetFPS])
 
                 clock.waitForNextFrame(fps: targetFPS)
@@ -105,6 +123,20 @@ final class RenderLoop {
                 }
                 cmd.label = "Frame \(frameIndex)"
 
+                // Pull the frame due when this output frame reaches the screen (about one
+                // frame from now). No new frame means we keep showing the last one.
+                if let videoSource {
+                    let displayTime = CACurrentMediaTime() + 1.0 / targetFPS
+                    var isNew = false
+                    if let buffer = videoSource.newFrame(forHostTime: displayTime),
+                       let frame = renderer.makeVideoFrame(buffer) {
+                        videoFrame = frame
+                        videoFramesThisWindow += 1
+                        isNew = true
+                    }
+                    if let videoDiag, let videoFrame { videoDiag.record(videoFrame.pixelBuffer, isNew: isNew) }
+                }
+
                 var u = FrameUniforms()
                 u.outputSize = SIMD2<UInt32>(UInt32(renderer.outputTexture.width), UInt32(renderer.outputTexture.height))
                 u.time = Float(clock.elapsed)
@@ -112,14 +144,21 @@ final class RenderLoop {
                 u.brightness = snapshot[.testBrightness]
                 u.testPattern = snapshot.bool(.testPattern) ? 1 : 0
                 u.frameIndex = frameIndex
+                if let videoFrame {
+                    u.hasVideo = 1
+                    u.videoSize = SIMD2<UInt32>(UInt32(videoFrame.texture.width), UInt32(videoFrame.texture.height))
+                }
 
-                renderer.encodeOutput(into: cmd, slot: slot, uniforms: u, perf: perf)
+                renderer.encodeOutput(into: cmd, slot: slot, uniforms: u, video: videoFrame?.texture, perf: perf)
                 syphon.publish(renderer.outputTexture, on: cmd)
 
                 let completedSlot = slot
                 let perf = self.perf
                 let semaphore = inFlight
+                let frameInUse = videoFrame
                 cmd.addCompletedHandler { buffer in
+                    // Keep the video texture (and its IOSurface) alive until the GPU is done.
+                    withExtendedLifetime(frameInUse) {}
                     perf.frameCompleted(buffer, slot: completedSlot)
                     semaphore.signal()
                 }
@@ -138,7 +177,14 @@ final class RenderLoop {
 
                 if now - lastCalibration > calibrationInterval {
                     perf.recalibrate()
+                    renderer.flushTextureCache()
                     lastCalibration = now
+                }
+                let videoWindow = now - lastVideoWindow
+                if videoWindow >= calibrationInterval {
+                    videoFPS = Double(videoFramesThisWindow) / FrameClock.seconds(ticks: videoWindow)
+                    videoFramesThisWindow = 0
+                    lastVideoWindow = now
                 }
                 if now - lastStatsTime > statsInterval {
                     lastStatsTime = now
@@ -157,6 +203,10 @@ final class RenderLoop {
                     s.syphonHasClients = syphon.hasClients
                     s.previewVisible = previewing
                     s.droppedFrames = dropped
+                    s.hasVideo = videoFrame != nil
+                    s.videoWidth = videoFrame?.texture.width ?? 0
+                    s.videoHeight = videoFrame?.texture.height ?? 0
+                    s.videoFPS = videoSource == nil ? 0 : videoFPS
                     stats.trySet(s)
                 }
 

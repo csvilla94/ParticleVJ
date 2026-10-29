@@ -3,12 +3,12 @@ import Metal
 /// GPU passes that get their own timestamp pair. Syphon's internal blit is not
 /// instrumentable; it shows up as the difference between total and the passes.
 enum GPUPass: Int, CaseIterable, Sendable {
-    case testSignal
+    case source
     case preview
 
     var label: String {
         switch self {
-        case .testSignal: return "Signal"
+        case .source: return "Source"
         case .preview: return "Preview"
         }
     }
@@ -98,10 +98,10 @@ final class PerfMonitor {
     /// Call from the output frame's completion handler.
     func frameCompleted(_ commandBuffer: MTLCommandBuffer, slot: Int) {
         let frameMs = max(0, commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000
-        let signalMs = passTime(.testSignal, slot: slot)
+        let sourceMs = passTime(.source, slot: slot)
         latestGPU.mutate { t in
             t.frameMs = frameMs
-            if let signalMs { t.passMs[GPUPass.testSignal.rawValue] = signalMs }
+            if let sourceMs { t.passMs[GPUPass.source.rawValue] = sourceMs }
         }
     }
 

@@ -1,0 +1,76 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Left panel: open a clip, see what it is, and control playback.
+struct SourcePanel: View {
+    @EnvironmentObject private var player: VideoPlayer
+    @EnvironmentObject private var registry: ParameterRegistry
+    @State private var importing = false
+    @State private var scrubValue: Double = 0
+    @State private var scrubbing = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Source").font(.headline)
+
+                HStack {
+                    Button("Open Video…") { importing = true }
+                        .keyboardShortcut("o")
+                    if player.info != nil {
+                        Button("Close") { player.close() }
+                    }
+                }
+
+                if let error = player.errorMessage {
+                    Text(error).font(.caption).foregroundStyle(.red)
+                }
+
+                if let info = player.info {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(info.name).lineLimit(2).truncationMode(.middle)
+                        Text("\(info.width)×\(info.height) · \(info.codec) · \(String(format: "%.2f", info.frameRate)) fps")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+
+                    Divider()
+                    Text("Playback").font(.headline)
+
+                    HStack {
+                        Button(player.isPlaying ? "Pause" : "Play") { player.togglePlay() }
+                            .keyboardShortcut(.space, modifiers: [])
+                            .frame(minWidth: 60)
+                        Spacer()
+                        Text("\(Self.timecode(scrubbing ? scrubValue : player.currentTime)) / \(Self.timecode(info.duration))")
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+
+                    Slider(value: Binding(
+                        get: { scrubbing ? scrubValue : player.currentTime },
+                        set: { scrubValue = $0; player.scrub(to: $0, finished: false) }),
+                           in: 0...max(info.duration, 0.01)) { editing in
+                        scrubbing = editing
+                        if !editing { player.scrub(to: scrubValue, finished: true) }
+                    }
+
+                    ParamControl(param: ParameterRegistry.definition(.videoLoop),
+                                 value: registry.binding(for: .videoLoop))
+                } else {
+                    Text("No video loaded. The output shows the test signal.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.movie]) { result in
+            guard case .success(let url) = result else { return }
+            Task { await player.open(url) }
+        }
+    }
+
+    private static func timecode(_ seconds: Double) -> String {
+        let s = max(0, seconds)
+        return String(format: "%d:%05.2f", Int(s) / 60, s.truncatingRemainder(dividingBy: 60))
+    }
+}

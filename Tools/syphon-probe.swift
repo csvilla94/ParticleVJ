@@ -1,0 +1,102 @@
+// Syphon test client: connects to the ParticleVJ server the way Resolume does, counts
+// frames, reads back a few pixels (orientation and channel order), and, for clips made
+// by Tools/make-test-video.sh, decodes each frame's number to find skips and repeats.
+//
+// Build (after building the app, so Syphon.framework exists):
+//   P=build/DerivedData/Build/Products/Debug
+//   xcrun swiftc -O -F $P -framework Syphon -Xlinker -rpath -Xlinker "$PWD/$P" \
+//     Tools/syphon-probe.swift -o build/syphon-probe
+// Run:  build/syphon-probe [seconds] [--counter]
+
+import Foundation
+import Metal
+import Syphon
+
+let args = CommandLine.arguments.dropFirst()
+let seconds = args.compactMap(Double.init).first ?? 5
+let decodeCounter = args.contains("--counter")
+
+let device = MTLCreateSystemDefaultDevice()!
+let queue = device.makeCommandQueue()!
+
+var found: [String: Any]?
+let findDeadline = Date().addingTimeInterval(5)
+while found == nil && Date() < findDeadline {
+    RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+    found = SyphonServerDirectory.shared().servers(matchingName: "ParticleVJ", appName: nil).first
+}
+guard let desc = found else { print("NO SERVER"); exit(1) }
+print("server:", desc[SyphonServerDescriptionNameKey] ?? "?", "app:", desc[SyphonServerDescriptionAppNameKey] ?? "?")
+
+/// Reads one row of the frame, 4 bytes per pixel (BGRA).
+func readRow(_ tex: MTLTexture, y: Int) -> [UInt8] {
+    let bytesPerRow = tex.width * 4
+    let buffer = device.makeBuffer(length: bytesPerRow, options: .storageModeShared)!
+    let cb = queue.makeCommandBuffer()!
+    let blit = cb.makeBlitCommandEncoder()!
+    blit.copy(from: tex, sourceSlice: 0, sourceLevel: 0,
+              sourceOrigin: MTLOrigin(x: 0, y: y, z: 0), sourceSize: MTLSize(width: tex.width, height: 1, depth: 1),
+              to: buffer, destinationOffset: 0, destinationBytesPerRow: bytesPerRow, destinationBytesPerImage: bytesPerRow)
+    blit.endEncoding()
+    cb.commit()
+    cb.waitUntilCompleted()
+    return Array(UnsafeBufferPointer(start: buffer.contents().assumingMemoryBound(to: UInt8.self), count: bytesPerRow))
+}
+
+/// Frame number from the 16 blocks across the vertical middle (bit 0 at the left).
+func decode(_ tex: MTLTexture) -> Int {
+    let row = readRow(tex, y: tex.height / 2)
+    let block = tex.width / 16
+    var n = 0
+    for bit in 0..<16 {
+        let x = bit * block + block / 2
+        if row[x * 4 + 1] > 128 { n |= 1 << bit }   // green channel
+    }
+    return n
+}
+
+final class Tally {
+    let lock = NSLock()
+    var frames = 0
+    var numbers: [Int] = []
+}
+let tally = Tally()
+
+let client = SyphonMetalClient(serverDescription: desc, device: device, options: nil) { client in
+    var number: Int?
+    if decodeCounter, let tex = client.newFrameImage() { number = decode(tex) }
+    tally.lock.lock()
+    tally.frames += 1
+    if let number { tally.numbers.append(number) }
+    tally.lock.unlock()
+}
+RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+client.stop()
+
+tally.lock.lock()
+let frames = tally.frames
+let numbers = tally.numbers
+tally.lock.unlock()
+print(String(format: "frames: %d in %.1fs = %.1f fps", frames, seconds, Double(frames) / seconds))
+
+if decodeCounter, !numbers.isEmpty {
+    var repeats = 0, skips = 0, skippedFrames = 0, wraps = 0, unique = 1
+    var worstSkip = 0
+    for (a, b) in zip(numbers, numbers.dropFirst()) {
+        if b == a { repeats += 1 }
+        else if b < a { wraps += 1; unique += 1 }
+        else {
+            unique += 1
+            if b - a > 1 { skips += 1; skippedFrames += b - a - 1; worstSkip = max(worstSkip, b - a - 1) }
+        }
+    }
+    print("counter: first \(numbers.first!) last \(numbers.last!) · unique \(unique) · repeats \(repeats) · skips \(skips) (\(skippedFrames) frames, worst \(worstSkip)) · loop wraps \(wraps)")
+    print(String(format: "unique video frames/s: %.2f", Double(unique) / seconds))
+}
+
+if let tex = client.newFrameImage() {
+    print("size: \(tex.width)x\(tex.height)")
+    let top = readRow(tex, y: 40)
+    func px(_ row: [UInt8], _ x: Int) -> String { "R\(row[x*4+2]) G\(row[x*4+1]) B\(row[x*4]) A\(row[x*4+3])" }
+    print("top-left (40,40):", px(top, 40), "· top-right:", px(top, tex.width - 40))
+}
