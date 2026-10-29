@@ -29,9 +29,46 @@ typedef struct {
     vector_float2 _pad;
 } PreviewUniforms;
 
+/// One particle, 48 bytes. Lives only in a GPU-private buffer; the CPU never reads it.
+typedef struct {
+    vector_float4 posLife;   // xy position in output UV (y down), z unused, w = life / bind factor
+    vector_float4 velSeed;   // xy velocity in UV per second, w = random seed 0..1
+    vector_float2 home;      // home position in output UV, on the stratified grid
+#ifdef __METAL_VERSION__
+    half4 color;             // linear RGB from the source, a = visibility
+#else
+    uint16_t color[4];       // half4 on the GPU
+#endif
+} Particle;
+
+/// Per-frame particle settings, written once by the render thread.
+typedef struct {
+    vector_float4 homeRect;    // x, y, w, h of the area homes cover, in output UV
+    vector_float2 outputSize;  // pixels
+    PVUInt count;              // particles simulated and drawn (columns × rows)
+    PVUInt columns;
+    PVUInt rows;
+    PVUInt _pad0;
+    float time;                // seconds
+    float dt;                  // seconds since the previous frame, clamped
+    float stiffness;           // spring constant toward the target (1/s²), from Fidelity
+    float damping;             // velocity damping (1/s)
+    float displacement;        // 0..1, luminance-driven offset from home
+    float threshold;           // 0..1 perceptual luminance below which particles fade out
+    float sampleLod;           // source mip level, about one particle cell
+    float pointSize;           // sprite diameter in output pixels
+    float gain;                // additive brightness per particle so total light matches the source
+    float exposure;            // tonemap input scale
+    float fill;                // 0 = additive glow, 1 = normalized (solid) reconstruction
+    float looseness;           // 0..1 from Fidelity: how far particles wander from home
+    float _pad1[2];
+} ParticleUniforms;
+
 typedef enum {
     BufferIndexFrameUniforms = 0,
     BufferIndexPreviewUniforms = 1,
+    BufferIndexParticles = 2,
+    BufferIndexParticleUniforms = 3,
 } BufferIndex;
 
 typedef enum {

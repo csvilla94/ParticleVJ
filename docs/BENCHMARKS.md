@@ -50,3 +50,34 @@ The Syphon probe without `--counter` measured 57–58 fps with the window visibl
 minimized; the in-app counters showed 60.0 throughout, so the shortfall is likely the probe
 missing notifications, but it was not proven.
 
+## M1.3 Particles
+2026-10-28, M3 Max, macOS 26.6.2, Xcode 27.1, 3840×2160 output at 60 fps, HEVC 4K60 test
+clip. Quality measured on 4K frames captured over Syphon (`Tools/syphon-probe.swift --save`)
+against the same paused frame in Video mode.
+
+### Reconstruction quality, 999,750 particles, Size 2.5 px
+| Setting | Holes in a solid patch | SSIM vs video | Notes |
+|---|---|---|---|
+| First version (full-cell jitter, additive only) | 4.09 % | — | worm-shaped black gaps |
+| Half-cell jitter + normalized splatting, Fill 1.0 | 0.03 % | 0.906 (PSNR 27.3 dB) | red channel 251.7 vs 251.8 |
+| Same, Size 3.25 px | — | 0.953 | larger sprites = more faithful |
+| Defaults (Fill 0.75, Fidelity 0.8) | 0.08 % | — | visible particle grain, readable picture |
+
+Every particle control and Output mode changed the captured Syphon frame (PSNR vs baseline:
+Count 220k 6.1 dB, Size 3.25 35.2 dB, Exposure 0.4 12.7 dB, Displacement 0.5 10.7 dB,
+Fidelity 0.2 9.7 dB, Threshold 0.6 7.2 dB). Count back to 1M re-seeds bit-identically.
+
+### Frame rate, Release build
+| Particles | Output fps | Video new frames/s | Syphon |
+|---|---|---|---|
+| 999,750 | 60.0 | 60.0 | 3600 frames in 60 s, window minimized |
+| 2,048,357 | 60.0 | 60.0 | |
+| 3,999,000 | 60.1 | **51** | over budget: video frames dropped |
+
+### GPU ms: not reliable yet
+Status-bar GPU times for the same 1M scene ranged from 2.85 ms (Sim 0.26, Draw 1.84) to
+9.11 ms (Sim 3.01, Draw 4.24) minutes apart, with frame rate steady at 60, and 11.8 ms in the
+first seconds after launch. Likely cause: macOS lowers the GPU clock when work fits in the
+frame, stretching every pass. Treat these as "time at the current clock", not headroom.
+M1.6's benchmark needs a method that measures capacity (e.g. GPU-bound runs).
+

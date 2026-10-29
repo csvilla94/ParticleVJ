@@ -62,7 +62,8 @@ Do not start the next phase until the current one is complete and confirmed by t
 `docs/references/` holds screenshots/clips from the owner's two reference videos. The videos have not been analyzed yet; don't invent observations about them. Ask the owner for references before Phase 3 look-development.
 
 ## Status
-- **Current:** Phase 1, Milestone 1.2 (Video). Built and verified on the Max machine (see `docs/BENCHMARKS.md`): HEVC/H.264/ProRes 4K play frame-accurately at 60 fps output with 0 skipped frames, gapless looping, play/pause/scrub/loop toggle, open via button, drag onto preview, or `open -a ParticleVJ clip.mov`. **Waiting on the owner** to confirm in Resolume with real clips before M1.2 is done.
+- **Current:** Phase 1, Milestone 1.3 (Particles), started on the owner's request ("play the clips, particalize, then Syphon out into Resolume") before M1.2 was confirmed. Built and verified on the Max machine (see `docs/BENCHMARKS.md`): 1M particles reconstruct the clip (SSIM 0.91 at Fill 1), 60 fps over Syphon including 60 s minimized, every control changes the output. **Waiting on the owner** to confirm M1.2 and M1.3 in Resolume.
+- **M1.2 (Video):** built and verified, not yet confirmed by the owner in Resolume.
 - **Done:** Milestone 1.1 (Skeleton + Syphon), confirmed by the owner in Resolume on 2026-10-28. Clean Debug and Release builds with Xcode 27.1, 4/4 unit tests, 3840×2160 at 60 fps over Syphon including 60 s minimized. Preview presents on its own thread (`PreviewPresenter`) because `nextDrawable()` blocks for background windows.
 - **Also done:** architecture and plan; `docs/HARDWARE.md`; XcodeGen project with Syphon built as a framework target from the submodule (XcodeGen can't parse Syphon's own `.xcodeproj`, so it isn't referenced).
 - **Missing:** `docs/SPEC.md` was not provided.

@@ -6,15 +6,22 @@
 //   P=build/DerivedData/Build/Products/Debug
 //   xcrun swiftc -O -F $P -framework Syphon -Xlinker -rpath -Xlinker "$PWD/$P" \
 //     Tools/syphon-probe.swift -o build/syphon-probe
-// Run:  build/syphon-probe [seconds] [--counter]
+// Run:  build/syphon-probe [seconds] [--counter] [--save frame.png]
 
+import CoreGraphics
 import Foundation
+import ImageIO
 import Metal
 import Syphon
+import UniformTypeIdentifiers
 
 let args = CommandLine.arguments.dropFirst()
 let seconds = args.compactMap(Double.init).first ?? 5
 let decodeCounter = args.contains("--counter")
+let savePath: String? = {
+    guard let i = CommandLine.arguments.firstIndex(of: "--save"), i + 1 < CommandLine.arguments.count else { return nil }
+    return CommandLine.arguments[i + 1]
+}()
 
 let device = MTLCreateSystemDefaultDevice()!
 let queue = device.makeCommandQueue()!
@@ -71,6 +78,7 @@ let client = SyphonMetalClient(serverDescription: desc, device: device, options:
     tally.lock.unlock()
 }
 RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+let lastFrame = client.newFrameImage()
 client.stop()
 
 tally.lock.lock()
@@ -94,8 +102,36 @@ if decodeCounter, !numbers.isEmpty {
     print(String(format: "unique video frames/s: %.2f", Double(unique) / seconds))
 }
 
-if let tex = client.newFrameImage() {
+/// Writes the full frame as an 8-bit sRGB PNG (the bytes Resolume receives).
+func save(_ tex: MTLTexture, to path: String) {
+    let bytesPerRow = tex.width * 4
+    let shared = device.makeBuffer(length: bytesPerRow * tex.height, options: .storageModeShared)!
+    let cb = queue.makeCommandBuffer()!
+    let blit = cb.makeBlitCommandEncoder()!
+    blit.copy(from: tex, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
+              sourceSize: MTLSize(width: tex.width, height: tex.height, depth: 1),
+              to: shared, destinationOffset: 0, destinationBytesPerRow: bytesPerRow,
+              destinationBytesPerImage: bytesPerRow * tex.height)
+    blit.endEncoding()
+    cb.commit()
+    cb.waitUntilCompleted()
+    let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+    guard let ctx = CGContext(data: shared.contents(), width: tex.width, height: tex.height, bitsPerComponent: 8,
+                              bytesPerRow: bytesPerRow, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                              bitmapInfo: info.rawValue),
+          let image = ctx.makeImage(),
+          let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL,
+                                                     UTType.png.identifier as CFString, 1, nil) else {
+        print("could not save \(path)")
+        return
+    }
+    CGImageDestinationAddImage(dest, image, nil)
+    print(CGImageDestinationFinalize(dest) ? "saved \(path)" : "could not save \(path)")
+}
+
+if let tex = lastFrame {
     print("size: \(tex.width)x\(tex.height)")
+    if let savePath { save(tex, to: savePath) }
     let top = readRow(tex, y: 40)
     func px(_ row: [UInt8], _ x: Int) -> String { "R\(row[x*4+2]) G\(row[x*4+1]) B\(row[x*4]) A\(row[x*4+3])" }
     print("top-left (40,40):", px(top, 40), "· top-right:", px(top, tex.width - 40))

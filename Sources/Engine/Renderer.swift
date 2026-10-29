@@ -12,8 +12,18 @@ struct VideoFrame {
 
 /// Encodes one frame: produce the output texture once, then let the preview and
 /// Syphon consume it. Nothing is rendered twice.
+///
+/// Particles mode: source (video or test signal) → source texture → mips → simulate →
+/// draw into HDR → tonemap into the output. Video mode: source straight into the output.
 final class Renderer {
     static let outputPixelFormat: MTLPixelFormat = .bgra8Unorm
+    static let hdrPixelFormat: MTLPixelFormat = .rgba16Float
+
+    /// What one frame encoded, for stats and timing.
+    struct FrameResult {
+        var passes: Set<GPUPass>
+        var particleCount: Int
+    }
 
     let gpu: GPUContext
     let outputTexture: MTLTexture
@@ -23,6 +33,15 @@ final class Renderer {
     private let textureCache: CVMetalTextureCache
     /// Bound when there's no video so the shader never reads an unbound slot.
     private let placeholderTexture: MTLTexture
+    /// Output-sized, mipmapped copy of the source that particles sample. Written as
+    /// bgra8Unorm (sRGB-encoded bytes), read through an sRGB view so samples and mips are
+    /// in linear light.
+    private let sourceTexture: MTLTexture
+    private let sourceLinearView: MTLTexture
+    /// Linear HDR accumulation target for additive particles.
+    private let hdrTexture: MTLTexture
+    private let particles: ParticleSystem
+    private let tonemap: TonemapPass
 
     init(gpu: GPUContext, outputWidth: Int, outputHeight: Int, framesInFlight: Int) throws {
         self.gpu = gpu
@@ -35,6 +54,31 @@ final class Renderer {
         guard let tex = device.makeTexture(descriptor: texDesc) else { throw GPUError.creationFailed("output texture") }
         tex.label = "Output \(outputWidth)x\(outputHeight)"
         outputTexture = tex
+
+        let srcDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Self.outputPixelFormat, width: outputWidth, height: outputHeight, mipmapped: true)
+        srcDesc.usage = [.renderTarget, .shaderRead, .pixelFormatView]
+        srcDesc.storageMode = .private
+        guard let src = device.makeTexture(descriptor: srcDesc),
+              let srcView = src.makeTextureView(pixelFormat: .bgra8Unorm_srgb) else {
+            throw GPUError.creationFailed("source texture")
+        }
+        src.label = "Source (mipmapped)"
+        srcView.label = "Source (linear view)"
+        sourceTexture = src
+        sourceLinearView = srcView
+
+        let hdrDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Self.hdrPixelFormat, width: outputWidth, height: outputHeight, mipmapped: false)
+        hdrDesc.usage = [.renderTarget, .shaderRead]
+        hdrDesc.storageMode = .private
+        guard let hdr = device.makeTexture(descriptor: hdrDesc) else { throw GPUError.creationFailed("HDR texture") }
+        hdr.label = "HDR accumulation"
+        hdrTexture = hdr
+
+        particles = try ParticleSystem(device: device, library: gpu.library, hdrFormat: Self.hdrPixelFormat,
+                                       framesInFlight: framesInFlight)
+        tonemap = try TonemapPass(device: device, library: gpu.library, outputFormat: Self.outputPixelFormat)
 
         sourcePipeline = try Self.makePipeline(device: device, library: gpu.library, label: "Source",
                                                vertex: "fullscreenVertex", fragment: "sourceFragment")
@@ -92,14 +136,48 @@ final class Renderer {
         return try device.makeRenderPipelineState(descriptor: desc)
     }
 
-    /// The only per-frame CPU→GPU write: the uniform snapshot for this slot.
-    func encodeOutput(into commandBuffer: MTLCommandBuffer, slot: Int, uniforms: FrameUniforms,
-                      video: MTLTexture?, perf: PerfMonitor) {
+    /// Encodes the whole frame into `outputTexture`. The only per-frame CPU→GPU writes are
+    /// the two small uniform structs for this slot.
+    func encodeFrame(into commandBuffer: MTLCommandBuffer, slot: Int, uniforms: FrameUniforms,
+                     video: MTLTexture?, mode: OutputMode, particleSettings: ParticleSettings,
+                     dt: Float, perf: PerfMonitor) -> FrameResult {
         var u = uniforms
         memcpy(uniformBuffers[slot].contents(), &u, MemoryLayout<FrameUniforms>.stride)
 
+        guard mode == .particles else {
+            encodeSource(into: commandBuffer, slot: slot, target: outputTexture, video: video, perf: perf)
+            return FrameResult(passes: [.source], particleCount: 0)
+        }
+
+        encodeSource(into: commandBuffer, slot: slot, target: sourceTexture, video: video, perf: perf)
+
+        let mipPass = MTLBlitPassDescriptor()
+        perf.attach(.mips, slot: slot, to: mipPass)
+        if let blit = commandBuffer.makeBlitCommandEncoder(descriptor: mipPass) {
+            blit.label = "Source mips"
+            blit.generateMipmaps(for: sourceLinearView)
+            blit.endEncoding()
+        }
+
+        let outputSize = SIMD2(Float(outputTexture.width), Float(outputTexture.height))
+        let homeRect = u.hasVideo != 0
+            ? HomeRect.aspectFit(source: SIMD2(Float(u.videoSize.x), Float(u.videoSize.y)), output: outputSize)
+            : .full
+        let (particleUniforms, grid) = particles.prepare(slot: slot, settings: particleSettings, homeRect: homeRect,
+                                                         outputSize: outputSize, time: u.time, dt: dt)
+        particles.encodeSimulation(into: commandBuffer, slot: slot, grid: grid, homeRect: homeRect,
+                                   source: sourceLinearView, perf: perf)
+        particles.encodeDraw(into: commandBuffer, slot: slot, grid: grid, target: hdrTexture, perf: perf)
+        tonemap.encode(into: commandBuffer, slot: slot, hdr: hdrTexture, output: outputTexture,
+                       uniforms: particleUniforms, perf: perf)
+        return FrameResult(passes: [.source, .mips, .simulate, .particles, .tonemap], particleCount: grid.count)
+    }
+
+    /// Video (aspect-fit) or the test signal, plus the optional test pattern, into `target`.
+    private func encodeSource(into commandBuffer: MTLCommandBuffer, slot: Int, target: MTLTexture,
+                              video: MTLTexture?, perf: PerfMonitor) {
         let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = outputTexture
+        pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .dontCare
         pass.colorAttachments[0].storeAction = .store
         perf.attach(.source, slot: slot, to: pass)

@@ -1,0 +1,170 @@
+import Metal
+
+/// Settings for one frame, taken from the parameter snapshot.
+struct ParticleSettings {
+    var requestedCount: Int
+    var size: Float          // px at 1080p
+    var exposure: Float
+    var fidelity: Float      // 0..1
+    var displacement: Float  // 0..1
+    var threshold: Float     // 0..1
+    var fill: Float          // 0..1
+
+    init(_ snapshot: ParamSnapshot) {
+        requestedCount = Int(snapshot[.particleCount])
+        size = snapshot[.particleSize]
+        exposure = snapshot[.particleExposure]
+        fidelity = snapshot[.particleFidelity]
+        displacement = snapshot[.particleDisplacement]
+        threshold = snapshot[.particleThreshold]
+        fill = snapshot[.particleFill]
+    }
+}
+
+/// GPU particles: a fixed pool in private memory, touched only by compute kernels.
+/// Changing the count only changes how many are simulated and drawn (plus a re-seed of
+/// the grid on the GPU); nothing is reallocated or uploaded.
+final class ParticleSystem {
+    static let maxParticles = 4_000_000
+
+    private let particles: MTLBuffer
+    private let uniformBuffers: [MTLBuffer]
+    private let initPipeline: MTLComputePipelineState
+    private let simulatePipeline: MTLComputePipelineState
+    private let drawPipeline: MTLRenderPipelineState
+
+    private var seededGrid: ParticleGrid?
+    private var seededRect: HomeRect?
+
+    init(device: MTLDevice, library: MTLLibrary, hdrFormat: MTLPixelFormat, framesInFlight: Int) throws {
+        precondition(MemoryLayout<Particle>.stride == 48, "Particle layout must match ShaderTypes.h (48 bytes)")
+        guard let buffer = device.makeBuffer(length: Self.maxParticles * MemoryLayout<Particle>.stride,
+                                             options: .storageModePrivate) else {
+            throw GPUError.creationFailed("particle buffer")
+        }
+        buffer.label = "Particles (\(Self.maxParticles))"
+        particles = buffer
+
+        uniformBuffers = try (0..<framesInFlight).map { i in
+            guard let b = device.makeBuffer(length: MemoryLayout<ParticleUniforms>.stride, options: .storageModeShared) else {
+                throw GPUError.creationFailed("particle uniforms")
+            }
+            b.label = "ParticleUniforms[\(i)]"
+            return b
+        }
+
+        func kernel(_ name: String) throws -> MTLComputePipelineState {
+            guard let fn = library.makeFunction(name: name) else { throw GPUError.creationFailed("kernel \(name)") }
+            return try device.makeComputePipelineState(function: fn)
+        }
+        initPipeline = try kernel("initParticles")
+        simulatePipeline = try kernel("simulateParticles")
+
+        let desc = MTLRenderPipelineDescriptor()
+        desc.label = "Particles"
+        desc.vertexFunction = library.makeFunction(name: "particleVertex")
+        desc.fragmentFunction = library.makeFunction(name: "particleFragment")
+        guard desc.vertexFunction != nil, desc.fragmentFunction != nil else {
+            throw GPUError.creationFailed("particle render functions")
+        }
+        let color = desc.colorAttachments[0]!
+        color.pixelFormat = hdrFormat
+        // Additive: order-independent, so no sorting.
+        color.isBlendingEnabled = true
+        color.rgbBlendOperation = .add
+        color.alphaBlendOperation = .add
+        color.sourceRGBBlendFactor = .one
+        color.destinationRGBBlendFactor = .one
+        color.sourceAlphaBlendFactor = .one
+        color.destinationAlphaBlendFactor = .one
+        drawPipeline = try device.makeRenderPipelineState(descriptor: desc)
+    }
+
+    /// Writes this frame's uniforms. Returns them so the tonemap pass can share the buffer.
+    func prepare(slot: Int, settings: ParticleSettings, homeRect: HomeRect, outputSize: SIMD2<Float>,
+                 time: Float, dt: Float) -> (uniforms: MTLBuffer, grid: ParticleGrid) {
+        let rectPx = SIMD2(homeRect.width * outputSize.x, homeRect.height * outputSize.y)
+        let grid = ParticleGrid(maxCount: min(settings.requestedCount, Self.maxParticles),
+                                aspect: Double(rectPx.x / max(rectPx.y, 1)))
+
+        var u = ParticleUniforms()
+        u.homeRect = homeRect.simd
+        u.outputSize = outputSize
+        u.count = UInt32(grid.count)
+        u.columns = UInt32(grid.columns)
+        u.rows = UInt32(grid.rows)
+        u.time = time
+        u.dt = dt
+        // Fidelity 0 → loose (k = 2) and wandering, 1 → tight (k = 400) and still;
+        // slightly under-damped.
+        u.stiffness = 2 + settings.fidelity * settings.fidelity * 398
+        u.damping = 2 * u.stiffness.squareRoot() * 0.7
+        // Wander only starts below ~0.85 so the default look keeps its even spacing
+        // (any wander re-randomizes spacing and brings holes back).
+        let loose = max(0, 1 - settings.fidelity / 0.85)
+        u.looseness = loose * loose
+        u.displacement = settings.displacement
+        u.threshold = settings.threshold
+        let cellPx = rectPx.x / Float(grid.columns)
+        u.sampleLod = max(0, log2(max(cellPx, 1)))
+        u.pointSize = min(64, max(1, settings.size * outputSize.y / 1080))
+        // Keep total light equal to the source: each particle's cell area over its sprite's
+        // integrated weight ((1 - r²)² over a disc integrates to πR²/3).
+        let cellArea = rectPx.x * rectPx.y / Float(grid.count)
+        let radius = u.pointSize / 2
+        let spriteArea = Float.pi * radius * radius / 3
+        u.gain = min(16, max(0.05, cellArea / spriteArea))
+        u.exposure = settings.exposure
+        u.fill = settings.fill
+
+        memcpy(uniformBuffers[slot].contents(), &u, MemoryLayout<ParticleUniforms>.stride)
+        return (uniformBuffers[slot], grid)
+    }
+
+    /// Re-seeds (if the grid or area changed) and simulates. `source` must be an sRGB view.
+    func encodeSimulation(into commandBuffer: MTLCommandBuffer, slot: Int, grid: ParticleGrid,
+                          homeRect: HomeRect, source: MTLTexture, perf: PerfMonitor) {
+        let pass = MTLComputePassDescriptor()
+        perf.attach(.simulate, slot: slot, to: pass)
+        guard let enc = commandBuffer.makeComputeCommandEncoder(descriptor: pass) else { return }
+        enc.label = "Particles: simulate"
+        enc.setBuffer(particles, offset: 0, index: Int(BufferIndexParticles.rawValue))
+        enc.setBuffer(uniformBuffers[slot], offset: 0, index: Int(BufferIndexParticleUniforms.rawValue))
+        let threads = MTLSize(width: grid.count, height: 1, depth: 1)
+
+        if grid != seededGrid || homeRect != seededRect {
+            enc.setComputePipelineState(initPipeline)
+            enc.dispatchThreads(threads, threadsPerThreadgroup: Self.groupSize(initPipeline))
+            enc.memoryBarrier(scope: .buffers)
+            seededGrid = grid
+            seededRect = homeRect
+        }
+
+        enc.setComputePipelineState(simulatePipeline)
+        enc.setTexture(source, index: Int(TextureIndexSource.rawValue))
+        enc.dispatchThreads(threads, threadsPerThreadgroup: Self.groupSize(simulatePipeline))
+        enc.endEncoding()
+    }
+
+    /// Draws all live particles as soft points, additively, into the cleared HDR target.
+    func encodeDraw(into commandBuffer: MTLCommandBuffer, slot: Int, grid: ParticleGrid,
+                    target: MTLTexture, perf: PerfMonitor) {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.colorAttachments[0].storeAction = .store
+        perf.attach(.particles, slot: slot, to: pass)
+        guard let enc = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        enc.label = "Particles: draw"
+        enc.setRenderPipelineState(drawPipeline)
+        enc.setVertexBuffer(particles, offset: 0, index: Int(BufferIndexParticles.rawValue))
+        enc.setVertexBuffer(uniformBuffers[slot], offset: 0, index: Int(BufferIndexParticleUniforms.rawValue))
+        enc.drawPrimitives(type: .point, vertexStart: 0, vertexCount: grid.count)
+        enc.endEncoding()
+    }
+
+    private static func groupSize(_ pipeline: MTLComputePipelineState) -> MTLSize {
+        MTLSize(width: min(256, pipeline.maxTotalThreadsPerThreadgroup), height: 1, depth: 1)
+    }
+}

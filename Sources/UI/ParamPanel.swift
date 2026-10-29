@@ -6,8 +6,9 @@ struct ParamPanel: View {
 
     /// Sections shown here; `video.*` parameters live in the source panel.
     private static let groups: [(id: String, title: String)] = [
-        ("test", "Test signal"),
+        ("particles", "Particles"),
         ("output", "Output"),
+        ("test", "Test signal"),
     ]
 
     var body: some View {
@@ -53,7 +54,7 @@ struct ParamControl: View {
         case .choice(let options):
             Picker(param.name, selection: $value) {
                 ForEach(options, id: \.self) { option in
-                    Text("\(Int(option)) \(param.unit.rawValue)").tag(option)
+                    Text(option.label).tag(option.value)
                 }
             }
             .pickerStyle(.segmented)
@@ -62,6 +63,9 @@ struct ParamControl: View {
 
     private var formatted: String {
         let unit = param.unit.rawValue
-        return String(format: "%.2f", value) + (unit.isEmpty ? "" : " \(unit)")
+        let number = param.range.upperBound >= 10_000
+            ? Int(value).formatted()
+            : String(format: "%.2f", value)
+        return number + (unit.isEmpty ? "" : " \(unit)")
     }
 }

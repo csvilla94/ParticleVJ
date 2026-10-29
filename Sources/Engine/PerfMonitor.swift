@@ -4,14 +4,25 @@ import Metal
 /// instrumentable; it shows up as the difference between total and the passes.
 enum GPUPass: Int, CaseIterable, Sendable {
     case source
+    case mips
+    case simulate
+    case particles
+    case tonemap
     case preview
 
     var label: String {
         switch self {
         case .source: return "Source"
+        case .mips: return "Mips"
+        case .simulate: return "Sim"
+        case .particles: return "Draw"
+        case .tonemap: return "Tonemap"
         case .preview: return "Preview"
         }
     }
+
+    /// Passes encoded in the output frame's command buffer (the preview has its own).
+    static let framePasses: [GPUPass] = allCases.filter { $0 != .preview }
 }
 
 /// Latest GPU timings, in milliseconds. The output frame (including Syphon's blit) and
@@ -72,16 +83,40 @@ final class PerfMonitor {
 
     /// Attaches start/end timestamps for `pass` in frame slot `slot` to a render pass.
     /// Samples the fragment stage only: a pass's vertex stage can start early and wait on
-    /// the previous pass's output, which would double-count that pass's time.
+    /// the previous pass's output, which would double-count that pass's time. The particle
+    /// draw is vertex-heavy, so it's sampled from vertex start instead.
     func attach(_ pass: GPUPass, slot: Int, to descriptor: MTLRenderPassDescriptor) {
         guard let sampleBuffer else { return }
-        let base = slot * samplesPerFrame + pass.rawValue * 2
+        let base = sampleIndex(pass, slot: slot)
         let attachment = descriptor.sampleBufferAttachments[0]!
         attachment.sampleBuffer = sampleBuffer
-        attachment.startOfVertexSampleIndex = MTLCounterDontSample
+        let fromVertex = pass == .particles
+        attachment.startOfVertexSampleIndex = fromVertex ? base : MTLCounterDontSample
         attachment.endOfVertexSampleIndex = MTLCounterDontSample
-        attachment.startOfFragmentSampleIndex = base
+        attachment.startOfFragmentSampleIndex = fromVertex ? MTLCounterDontSample : base
         attachment.endOfFragmentSampleIndex = base + 1
+    }
+
+    func attach(_ pass: GPUPass, slot: Int, to descriptor: MTLComputePassDescriptor) {
+        guard let sampleBuffer else { return }
+        let base = sampleIndex(pass, slot: slot)
+        let attachment = descriptor.sampleBufferAttachments[0]!
+        attachment.sampleBuffer = sampleBuffer
+        attachment.startOfEncoderSampleIndex = base
+        attachment.endOfEncoderSampleIndex = base + 1
+    }
+
+    func attach(_ pass: GPUPass, slot: Int, to descriptor: MTLBlitPassDescriptor) {
+        guard let sampleBuffer else { return }
+        let base = sampleIndex(pass, slot: slot)
+        let attachment = descriptor.sampleBufferAttachments[0]!
+        attachment.sampleBuffer = sampleBuffer
+        attachment.startOfEncoderSampleIndex = base
+        attachment.endOfEncoderSampleIndex = base + 1
+    }
+
+    private func sampleIndex(_ pass: GPUPass, slot: Int) -> Int {
+        slot * samplesPerFrame + pass.rawValue * 2
     }
 
     /// Re-measures the GPU tick rate. Call from the render thread about once a second.
@@ -95,13 +130,16 @@ final class PerfMonitor {
         calibration.trySet(Calibration(anchorCPU: now, anchorGPU: gpu, nsPerTick: nsPerTick))
     }
 
-    /// Call from the output frame's completion handler.
-    func frameCompleted(_ commandBuffer: MTLCommandBuffer, slot: Int) {
+    /// Call from the output frame's completion handler with the passes it encoded.
+    /// Passes it skipped read as zero, so numbers from an earlier mode don't linger.
+    func frameCompleted(_ commandBuffer: MTLCommandBuffer, slot: Int, encoded: Set<GPUPass>) {
         let frameMs = max(0, commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000
-        let sourceMs = passTime(.source, slot: slot)
+        let times: [(GPUPass, Double)] = GPUPass.framePasses.map { pass in
+            (pass, encoded.contains(pass) ? (passTime(pass, slot: slot) ?? 0) : 0)
+        }
         latestGPU.mutate { t in
             t.frameMs = frameMs
-            if let sourceMs { t.passMs[GPUPass.source.rawValue] = sourceMs }
+            for (pass, ms) in times { t.passMs[pass.rawValue] = ms }
         }
     }
 
@@ -117,7 +155,7 @@ final class PerfMonitor {
 
     private func passTime(_ pass: GPUPass, slot: Int) -> Double? {
         guard let sampleBuffer, let nsPerTick = calibration.tryGet()?.nsPerTick else { return nil }
-        let base = slot * samplesPerFrame + pass.rawValue * 2
+        let base = sampleIndex(pass, slot: slot)
         guard let data = try? sampleBuffer.resolveCounterRange(base ..< base + 2) else { return nil }
         return data.withUnsafeBytes { raw -> Double? in
             let stamps = raw.bindMemory(to: MTLCounterResultTimestamp.self)

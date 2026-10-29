@@ -88,6 +88,34 @@ fragment float4 sourceFragment(FullscreenOut in [[stage_in]],
     return out;
 }
 
+// Tonemap: particle light in the HDR target → sRGB-encoded bgra8Unorm output.
+//
+// The HDR target holds Σ(weight·color) in rgb and Σ(weight) in alpha:
+// - additive: Σ(weight·color) × gain. Light adds up, so sparse spots go dark and dense
+//   spots glow: the "particle" look. It can exceed 1, so it rolls off above 0.8 toward 1
+//   instead of clipping where particles pile up.
+// - normalized: Σ(weight·color) / Σ(weight), faded where coverage is low. Each pixel gets
+//   the local average color, so jitter doesn't leave holes: the faithful reconstruction.
+//   It never exceeds the source, so it passes through untouched (a 1:1 match).
+// Fill mixes the two.
+static float3 rollOff(float3 c) {
+    const float knee = 0.8;
+    float3 rolled = knee + (1.0 - knee) * (1.0 - exp(-(c - knee) / (1.0 - knee)));
+    return select(c, rolled, c > knee);
+}
+
+fragment float4 tonemapFragment(FullscreenOut in [[stage_in]],
+                                constant ParticleUniforms &u [[buffer(BufferIndexParticleUniforms)]],
+                                texture2d<float> hdr [[texture(TextureIndexSource)]]) {
+    float4 acc = hdr.read(uint2(in.position.xy));
+    float3 additive = rollOff(acc.rgb * u.gain * u.exposure);
+    // Mean weight per pixel is 1 / gain; an eighth of that already counts as covered, so
+    // only real gaps fade (the normalized color itself is valid wherever any weight landed).
+    float coverage = saturate(acc.a * u.gain * 8.0);
+    float3 normalized = saturate(acc.rgb / max(acc.a, 1e-4) * coverage * u.exposure);
+    return float4(linearToSRGB(mix(additive, normalized, u.fill)), 1.0);
+}
+
 // Preview consumes the finished output texture. It never re-renders the scene.
 struct PreviewOut {
     float4 position [[position]];

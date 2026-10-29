@@ -153,6 +153,9 @@ half4  color     // current RGBA
 
 **Rendering:**
 - Phase 1: point primitives with `[[point_size]]`, soft round falloff in the fragment shader, additive blending into `rgba16Float`.
+  - As built (M1.3): rgb accumulates Σ(weight·color) and alpha Σ(weight). The tonemap mixes additive light (× gain, rolled off above 0.8) with a normalized reconstruction (Σ(weight·color) / Σ(weight), faded where coverage is low) by a **Fill** parameter. Additive alone left ~4 % holes at 1M particles; normalized at Fill 1 reaches SSIM 0.91 against the source.
+  - Homes are jittered within the middle half of each grid cell (full-cell jitter caused the holes), and the source is sampled through a `bgra8Unorm_srgb` view of a mipmapped output-size copy, so samples and mips are linear.
+  - **Fidelity** sets spring stiffness and, below 0.85, a slow per-particle wander around home, so it visibly loosens the image even when nothing is moving.
 - Phase 3: instanced velocity-stretched quads for streaks and motion blur.
 - **No sorting:** additive blending is order-independent. A "solid" look uses premultiplied soft alpha without sorting; weighted blended OIT is the fallback if artifacts show.
 

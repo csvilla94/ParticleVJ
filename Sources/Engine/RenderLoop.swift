@@ -88,6 +88,7 @@ final class RenderLoop {
         var frameIndex: UInt32 = 0
         var slot = 0
         var dropped = 0
+        var particleCount = 0
 
         var fpsEMA = 0.0
         var cpuEMA = 0.0
@@ -149,7 +150,13 @@ final class RenderLoop {
                     u.videoSize = SIMD2<UInt32>(UInt32(videoFrame.texture.width), UInt32(videoFrame.texture.height))
                 }
 
-                renderer.encodeOutput(into: cmd, slot: slot, uniforms: u, video: videoFrame?.texture, perf: perf)
+                // Simulation step: time since the previous frame, capped so a stall can't explode springs.
+                let simDt = Float(min(FrameClock.seconds(ticks: cpuStart - lastFrameTime), 1.0 / 20.0))
+                let mode = OutputMode(rawValue: snapshot[.outputMode]) ?? .particles
+                let result = renderer.encodeFrame(into: cmd, slot: slot, uniforms: u, video: videoFrame?.texture,
+                                                  mode: mode, particleSettings: ParticleSettings(snapshot),
+                                                  dt: simDt, perf: perf)
+                particleCount = result.particleCount
                 syphon.publish(renderer.outputTexture, on: cmd)
 
                 let completedSlot = slot
@@ -159,7 +166,7 @@ final class RenderLoop {
                 cmd.addCompletedHandler { buffer in
                     // Keep the video texture (and its IOSurface) alive until the GPU is done.
                     withExtendedLifetime(frameInUse) {}
-                    perf.frameCompleted(buffer, slot: completedSlot)
+                    perf.frameCompleted(buffer, slot: completedSlot, encoded: result.passes)
                     semaphore.signal()
                 }
                 cmd.commit()
@@ -196,7 +203,7 @@ final class RenderLoop {
                     let gpu = perf.latestGPU.tryGet() ?? GPUFrameTiming()
                     s.gpu = previewing ? gpu : gpu.withoutPreview()
                     s.passTimingAvailable = perf.supportsPassTiming
-                    s.particleCount = 0
+                    s.particleCount = particleCount
                     s.outputWidth = renderer.outputTexture.width
                     s.outputHeight = renderer.outputTexture.height
                     s.syphonName = syphon.name

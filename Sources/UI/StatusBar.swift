@@ -8,7 +8,8 @@ struct StatusBar: View {
             item("FPS", String(format: "%.1f / %.0f", stats.fps, stats.targetFPS))
             item("GPU", String(format: "%.2f ms", stats.gpu.totalMs), warn: stats.gpu.totalMs > 12)
             if stats.passTimingAvailable {
-                ForEach(GPUPass.allCases, id: \.rawValue) { pass in
+                // Only passes that ran (Video mode skips the particle passes).
+                ForEach(GPUPass.allCases.filter { stats.gpu.passMs[$0.rawValue] > 0 }, id: \.rawValue) { pass in
                     item(pass.label, String(format: "%.2f ms", stats.gpu.passMs[pass.rawValue]))
                 }
             }

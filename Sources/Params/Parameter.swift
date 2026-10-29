@@ -7,7 +7,21 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case testBrightness = "test.brightness"
     case testPattern = "test.pattern"
     case outputTargetFPS = "output.targetFPS"
+    case outputMode = "output.mode"
     case videoLoop = "video.loop"
+    case particleCount = "particles.count"
+    case particleSize = "particles.size"
+    case particleExposure = "particles.exposure"
+    case particleFidelity = "particles.fidelity"
+    case particleDisplacement = "particles.displacement"
+    case particleThreshold = "particles.threshold"
+    case particleFill = "particles.fill"
+}
+
+/// Values of `output.mode`.
+enum OutputMode: Float {
+    case video = 0
+    case particles = 1
 }
 
 extension ParamID {
@@ -20,12 +34,18 @@ enum ParamUnit: String, Sendable {
     case hertz = "Hz"
     case fps = "fps"
     case percent = "%"
+    case pixels = "px"
+}
+
+struct ParamChoice: Sendable, Hashable {
+    let value: Float
+    let label: String
 }
 
 enum ParamKind: Sendable {
     case continuous
     case toggle
-    case choice([Float])
+    case choice([ParamChoice])
 }
 
 struct Parameter: Identifiable, Sendable {
@@ -58,7 +78,7 @@ struct Parameter: Identifiable, Sendable {
         case .toggle:
             return v >= 0.5 ? 1 : 0
         case .choice(let options):
-            return options.min(by: { abs($0 - v) < abs($1 - v) }) ?? defaultValue
+            return options.map(\.value).min(by: { abs($0 - v) < abs($1 - v) }) ?? defaultValue
         }
     }
 }
@@ -73,8 +93,30 @@ extension Parameter {
         Parameter(.testPattern, name: "Test pattern", range: 0...1, default: 0,
                   modulatable: false, kind: .toggle),
         Parameter(.outputTargetFPS, name: "Target FPS", range: 30...60, default: 60,
-                  unit: .fps, modulatable: false, kind: .choice([30, 60])),
+                  unit: .fps, modulatable: false,
+                  kind: .choice([ParamChoice(value: 30, label: "30 fps"), ParamChoice(value: 60, label: "60 fps")])),
+        Parameter(.outputMode, name: "Output", range: 0...1, default: OutputMode.particles.rawValue,
+                  modulatable: false,
+                  kind: .choice([ParamChoice(value: OutputMode.particles.rawValue, label: "Particles"),
+                                 ParamChoice(value: OutputMode.video.rawValue, label: "Video")])),
         Parameter(.videoLoop, name: "Loop", range: 0...1, default: 1,
                   modulatable: false, kind: .toggle),
+        // Changing the count re-seeds the grid, so it isn't modulatable.
+        Parameter(.particleCount, name: "Count", range: 100_000...4_000_000, default: 1_000_000,
+                  modulatable: false),
+        // Diameter at 1080p; scaled by output height / 1080 so a look holds at 4K.
+        Parameter(.particleSize, name: "Size", range: 0.5...8, default: 2.5,
+                  unit: .pixels, modulatable: true),
+        Parameter(.particleExposure, name: "Exposure", range: 0...4, default: 1,
+                  modulatable: true),
+        // 0 = additive glow (sparse spots dark, dense spots bright), 1 = solid reconstruction.
+        Parameter(.particleFill, name: "Fill", range: 0...1, default: 0.75,
+                  modulatable: true),
+        Parameter(.particleFidelity, name: "Fidelity", range: 0...1, default: 0.8,
+                  modulatable: true),
+        Parameter(.particleDisplacement, name: "Displacement", range: 0...1, default: 0,
+                  modulatable: true),
+        Parameter(.particleThreshold, name: "Threshold", range: 0...1, default: 0,
+                  modulatable: true),
     ]
 }
