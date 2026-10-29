@@ -25,6 +25,9 @@ struct StatusBar: View {
                          : Self.label(depth),
                          warn: depth != .ready && depth != .loading)
                 }
+                if stats.tempo.bpm > 0 {
+                    item("BPM", String(format: "%.1f", stats.tempo.bpm))
+                }
                 if stats.audio.rms > 0 {
                     item("Audio", String(format: "%.0f dB", AudioLevels.decibels(stats.audio.rms)),
                          warn: stats.audio.peak >= 1)

@@ -63,6 +63,7 @@ struct ModulationPanel: View {
         case .lowLevel: return .cameraDistance
         case .midLevel: return .cameraYaw
         case .highLevel: return .depthNoise
+        case .beat: return .particleExposure
         case .lfo1: return .cameraRoll
         case .lfo2: return .depthAmount
         case .lfo3: return .particleSize
@@ -204,10 +205,22 @@ private struct LFOSettings: View {
             }
             .labelsHidden()
             .fixedSize()
-            Slider(value: registry.binding(for: LFOBank.rateID(index)), in: 0.01...10)
-            Text(String(format: "%.2f Hz", registry.value(LFOBank.rateID(index))))
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                .frame(width: 56, alignment: .trailing)
+            Toggle("Sync", isOn: Binding(get: { registry.value(LFOBank.syncID(index)) >= 0.5 },
+                                         set: { registry.set(LFOBank.syncID(index), $0 ? 1 : 0) }))
+                .toggleStyle(.button)
+                .help("Lock this LFO to the beat: one cycle per division")
+            if registry.value(LFOBank.syncID(index)) >= 0.5 {
+                Picker("Every", selection: registry.binding(for: LFOBank.divisionID(index))) {
+                    ForEach(BeatDivision.choices, id: \.self) { Text($0.label).tag($0.value) }
+                }
+                .labelsHidden()
+                Spacer(minLength: 0)
+            } else {
+                Slider(value: registry.binding(for: LFOBank.rateID(index)), in: 0.01...10)
+                Text(String(format: "%.2f Hz", registry.value(LFOBank.rateID(index))))
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .frame(width: 56, alignment: .trailing)
+            }
         }
         .help("LFO \(index + 1)'s shape and rate, shared by every route that uses LFO \(index + 1)")
     }

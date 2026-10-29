@@ -6,6 +6,8 @@ struct ModInputs: Sendable {
     var bands = AudioBands()
     /// LFO 1…4, −1…1.
     var lfos = SIMD4<Float>(repeating: 0)
+    /// The tempo's beat pulse, 0…1.
+    var beat: Float = 0
 }
 
 /// What drives a route (M2.3): a band's level or its hits, or (owner request) one of the four
@@ -13,8 +15,10 @@ struct ModInputs: Sendable {
 enum ModSource: String, CaseIterable, Codable, Sendable {
     case lowLevel, midLevel, highLevel, lowHit, midHit, highHit
     case lfo1, lfo2, lfo3, lfo4
+    /// A pulse on every beat of the detected (or tapped) tempo.
+    case beat
 
-    static let audioSources: [ModSource] = [.lowLevel, .midLevel, .highLevel, .lowHit, .midHit, .highHit]
+    static let audioSources: [ModSource] = [.lowLevel, .midLevel, .highLevel, .lowHit, .midHit, .highHit, .beat]
     static let lfoSources: [ModSource] = [.lfo1, .lfo2, .lfo3, .lfo4]
 
     /// The band for audio sources; nil for LFOs.
@@ -23,7 +27,7 @@ enum ModSource: String, CaseIterable, Codable, Sendable {
         case .lowLevel, .lowHit: return .low
         case .midLevel, .midHit: return .mid
         case .highLevel, .highHit: return .high
-        case .lfo1, .lfo2, .lfo3, .lfo4: return nil
+        case .lfo1, .lfo2, .lfo3, .lfo4, .beat: return nil
         }
     }
 
@@ -38,12 +42,14 @@ enum ModSource: String, CaseIterable, Codable, Sendable {
 
     var label: String {
         if let i = lfoIndex { return "LFO \(i + 1)" }
+        if self == .beat { return "Beat" }
         return band!.name + (isHit ? " hits" : " level")
     }
 
     /// 0…1 for audio, −1…1 for LFOs.
     func value(_ inputs: ModInputs) -> Float {
         if let i = lfoIndex { return min(max(inputs.lfos[i], -1), 1) }
+        if self == .beat { return min(max(inputs.beat, 0), 1) }
         let b = band!.rawValue
         let v = isHit ? inputs.bands.transient[b] : inputs.bands.level[b]
         return min(max(v, 0), 1)

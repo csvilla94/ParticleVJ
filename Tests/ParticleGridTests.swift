@@ -92,3 +92,15 @@ final class LivingCloudSettingsTests: XCTestCase {
         XCTAssertEqual(MemoryLayout<Particle>.stride, 48)
     }
 }
+
+final class EdgeSettingsTests: XCTestCase {
+    func testEdgesAreOffByDefaultAndModulatable() {
+        let s = ParticleSettings(ParamSnapshot.defaults())
+        XCTAssertEqual(s.edge, 0, "the picture is unchanged until Edges is raised")
+        XCTAssertTrue(ParameterRegistry.definition(.particleEdge).modulatable)
+        XCTAssertTrue(ParameterRegistry.definition(.particleEdgeStrength).modulatable)
+        let on = ParticleSettings(ParamSnapshot.defaults(overriding: [.particleEdge: 0.6, .particleEdgeStrength: 8]))
+        XCTAssertEqual(on.edge, 0.6)
+        XCTAssertEqual(on.edgeStrength, 8)
+    }
+}

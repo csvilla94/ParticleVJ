@@ -112,6 +112,24 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
     perceptualRGB = saturate((perceptualRGB - 0.5) * u.contrast + 0.5 + u.brightness);
     lin = pow(perceptualRGB, 2.2);
 
+    // Edges (TouchDesigner's Edge TOP): brightness differences two particle cells to each side,
+    // read one mip level softer so fine texture averages out, minus a small floor so only real
+    // contours count, give an outline strength. The picture blends toward its colors along the
+    // outlines only, flat areas going dark. No extra samples when Edges is 0.
+    if (u.edge > 0.0) {
+        float2 d = 2.0 * u.homeRect.zw / float2(u.columns, u.rows);
+        float lod = u.sampleLod + 1.0;
+        float3 lw = float3(0.2126, 0.7152, 0.0722);
+        float l = pow(dot(source.sample(s, p.home - float2(d.x, 0), level(lod)).rgb, lw), 1.0 / 2.2);
+        float r = pow(dot(source.sample(s, p.home + float2(d.x, 0), level(lod)).rgb, lw), 1.0 / 2.2);
+        float t = pow(dot(source.sample(s, p.home - float2(0, d.y), level(lod)).rgb, lw), 1.0 / 2.2);
+        float b = pow(dot(source.sample(s, p.home + float2(0, d.y), level(lod)).rgb, lw), 1.0 / 2.2);
+        float outline = saturate((length(float2(r - l, b - t)) - 0.04) * u.edgeStrength);
+        // The color's hue along the outline, brightened so thin edges still read.
+        float3 edgeColor = lin / max(max(lin.r, max(lin.g, lin.b)), 0.02) * outline;
+        lin = mix(lin, edgeColor, u.edge);
+    }
+
     float lum = dot(lin, float3(0.2126, 0.7152, 0.0722));
     float perceptual = pow(lum, 1.0 / 2.2);
     // Fade (don't kill) below the threshold; softness widens the fade (a soft mask).

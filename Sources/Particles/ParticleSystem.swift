@@ -25,6 +25,8 @@ struct ParticleSettings {
     var depthNoiseSpeed: Float
     var camera: ParticleCamera
     var cloudEnabled: Bool
+    var edge: Float
+    var edgeStrength: Float
     var cloudLife: Float
     var cloudVariance: Float
     var cloudFade: Float
@@ -58,6 +60,8 @@ struct ParticleSettings {
                                 distance: snapshot[.cameraDistance], fovDegrees: snapshot[.cameraFOV],
                                 panX: snapshot[.cameraPanX], panY: snapshot[.cameraPanY],
                                 rollDegrees: snapshot[.cameraRoll])
+        edge = snapshot[.particleEdge]
+        edgeStrength = snapshot[.particleEdgeStrength]
         cloudEnabled = snapshot.bool(.cloudEnabled)
         cloudLife = snapshot[.cloudLife]
         cloudVariance = snapshot[.cloudVariance]
@@ -196,6 +200,8 @@ final class ParticleSystem {
         u.depthSource = aiDepth ? DepthSourceAI.rawValue : DepthSourceBrightness.rawValue
         // Sprite size is pointSize at the fit distance and scales with 1 / view depth.
         u.fitDistance = settings.camera.fitDistance
+        u.edge = settings.edge
+        u.edgeStrength = settings.edgeStrength
         u.cloudEnabled = settings.cloudEnabled ? 1 : 0
         u.cloudLife = settings.cloudLife
         u.cloudVariance = settings.cloudVariance

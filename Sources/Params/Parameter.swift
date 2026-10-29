@@ -44,6 +44,22 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case cameraLFODepth = "camera.lfoDepth"
     case cameraPanX = "camera.panX"
     case cameraRoll = "camera.roll"
+    case particleEdge = "particles.edge"
+    case particleEdgeStrength = "particles.edgeStrength"
+    case tempoMode = "tempo.mode"
+    case tempoManualBPM = "tempo.manualBPM"
+    case tempoMultiplier = "tempo.multiplier"
+    case tempoMinBPM = "tempo.minBPM"
+    case cameraLFOSync = "camera.lfoSync"
+    case cameraLFODivision = "camera.lfoDivision"
+    case lfo1Sync = "lfo.1.sync"
+    case lfo1Division = "lfo.1.division"
+    case lfo2Sync = "lfo.2.sync"
+    case lfo2Division = "lfo.2.division"
+    case lfo3Sync = "lfo.3.sync"
+    case lfo3Division = "lfo.3.division"
+    case lfo4Sync = "lfo.4.sync"
+    case lfo4Division = "lfo.4.division"
     case lfo1Rate = "lfo.1.rate"
     case lfo1Shape = "lfo.1.shape"
     case lfo2Rate = "lfo.2.rate"
@@ -248,6 +264,9 @@ extension Parameter {
                   modulatable: false,
                   kind: .choice([ParamChoice(value: Float(SpriteShapeRound.rawValue), label: "Round"),
                                  ParamChoice(value: Float(SpriteShapeSquare.rawValue), label: "Square")])),
+        // Edges (TouchDesigner's Edge TOP): 0 = the picture, 1 = only its outlines.
+        Parameter(.particleEdge, name: "Edges", range: 0...1, default: 0, modulatable: true),
+        Parameter(.particleEdgeStrength, name: "Edge strength", range: 0.5...12, default: 4, modulatable: true),
         Parameter(.particleBrightness, name: "Brightness", range: -1...1, default: 0,
                   modulatable: true),
         Parameter(.particleContrast, name: "Contrast", range: 0...3, default: 1,
@@ -315,6 +334,10 @@ extension Parameter {
         Parameter(.cameraLFOShape, name: "Orbit shape", range: 0...2, default: LFOShape.sine.rawValue,
                   modulatable: false,
                   kind: .choice(LFOShape.orbitShapes.map { ParamChoice(value: $0.rawValue, label: $0.label) })),
+        // Orbit locked to the beat: one circle per division (e.g. 4 bars) instead of Orbit rate.
+        Parameter(.cameraLFOSync, name: "Orbit sync", range: 0...1, default: 0, modulatable: false, kind: .toggle),
+        Parameter(.cameraLFODivision, name: "Orbit every", range: 0.25...32, default: 16, modulatable: false,
+                  kind: .choice(BeatDivision.choices)),
         // Spins the image around the middle of the screen (e.g. Low level → Roll).
         Parameter(.cameraRoll, name: "Roll", range: -180...180, default: 0, unit: .degrees, modulatable: true),
         Parameter(.cameraLFOPhase, name: "Orbit phase", range: 0...180, default: 90, unit: .degrees,
@@ -328,6 +351,16 @@ extension Parameter {
                   modulatable: false),
         // Bands (M2.2): crossover points between Low / Mid / High. The outer edges are fixed at
         // 20 Hz and 16 kHz (or the input's Nyquist, if lower).
+        // Tempo (owner request, 2026-10-29): detected from the audio, or set by hand / tap.
+        // Detected tempos fold into [Range from, 2 × Range from); ½× / 2× fixes octave errors.
+        Parameter(.tempoMode, name: "Tempo", range: 0...1, default: TempoMode.auto.rawValue, modulatable: false,
+                  kind: .choice([ParamChoice(value: TempoMode.auto.rawValue, label: "Detect"),
+                                 ParamChoice(value: TempoMode.manual.rawValue, label: "Manual / tap")])),
+        Parameter(.tempoManualBPM, name: "BPM", range: 60...200, default: 120, unit: .none, modulatable: false),
+        Parameter(.tempoMultiplier, name: "Detected ×", range: 0.5...2, default: 1, modulatable: false,
+                  kind: .choice([ParamChoice(value: 0.5, label: "½×"), ParamChoice(value: 1, label: "1×"),
+                                 ParamChoice(value: 2, label: "2×")])),
+        Parameter(.tempoMinBPM, name: "Range from", range: 60...120, default: 80, modulatable: false, kind: .integer),
         Parameter(.audioEdgeLowMid, name: "Low / Mid", range: 40...500, default: 150, unit: .hertz,
                   modulatable: false),
         Parameter(.audioEdgeMidHigh, name: "Mid / High", range: 500...8000, default: 2000, unit: .hertz,
@@ -339,6 +372,10 @@ extension Parameter {
                   unit: .hertz, modulatable: true),
         Parameter(LFOBank.shapeID(i), name: "Shape", range: 0...4, default: LFOShape.sine.rawValue, modulatable: false,
                   kind: .choice(LFOShape.allCases.map { ParamChoice(value: $0.rawValue, label: $0.label) })),
+        // Locked to the beat: one cycle per division instead of Rate.
+        Parameter(LFOBank.syncID(i), name: "Sync", range: 0...1, default: 0, modulatable: false, kind: .toggle),
+        Parameter(LFOBank.divisionID(i), name: "Every", range: 0.25...32, default: 4, modulatable: false,
+                  kind: .choice(BeatDivision.choices)),
     ] }
 }
 
@@ -387,4 +424,14 @@ enum AudioBand: Int, CaseIterable, Sendable {
                       modulatable: false),
         ]
     }
+}
+
+/// Beat-synced cycle lengths, in beats (4 beats = 1 bar).
+enum BeatDivision {
+    static let choices: [ParamChoice] = [
+        ParamChoice(value: 0.25, label: "1/16"), ParamChoice(value: 0.5, label: "1/8"),
+        ParamChoice(value: 1, label: "1/4"), ParamChoice(value: 2, label: "1/2"),
+        ParamChoice(value: 4, label: "1 bar"), ParamChoice(value: 8, label: "2 bars"),
+        ParamChoice(value: 16, label: "4 bars"), ParamChoice(value: 32, label: "8 bars"),
+    ]
 }

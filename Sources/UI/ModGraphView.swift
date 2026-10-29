@@ -13,6 +13,7 @@ struct ModGraphView: View {
     /// Cable / port color: the band's, or one per LFO.
     static func color(_ source: ModSource) -> Color {
         if let band = source.band { return color(band) }
+        if source == .beat { return .yellow }
         return [Color.purple, .pink, .indigo, .mint][source.lfoIndex ?? 0]
     }
 
@@ -47,6 +48,7 @@ struct ModGraphContent: View {
         static let sourceGap: CGFloat = 18
         static let lfoHeight: CGFloat = 64
         static let lfoGap: CGFloat = 10
+        static let beatHeight: CGFloat = 50
         static let paramWidth: CGFloat = 230
         static let paramHeight: CGFloat = 54
         /// Extra height for the scope of LFOs feeding a parameter.
@@ -93,7 +95,7 @@ struct ModGraphContent: View {
     }
 
     private var contentHeight: CGFloat {
-        let sources = lfoTop + CGFloat(LFOBank.count) * (Layout.lfoHeight + Layout.lfoGap) + Layout.top
+        let sources = beatTop + Layout.beatHeight + Layout.top
         let params = Layout.top * 2 + parameterNodes.reduce(0) { $0 + paramHeight($1) + Layout.paramGap }
             + Layout.paramHeight + Layout.paramGap
         return max(sources, params)
@@ -142,6 +144,8 @@ struct ModGraphContent: View {
     /// LFO nodes sit under the three band nodes.
     private var lfoTop: CGFloat { Layout.top + 3 * (Layout.sourceHeight + Layout.sourceGap) + 6 }
 
+    private var beatTop: CGFloat { lfoTop + CGFloat(LFOBank.count) * (Layout.lfoHeight + Layout.lfoGap) + 6 }
+
     private func lfoOrigin(_ i: Int) -> CGPoint {
         CGPoint(x: Layout.margin, y: lfoTop + CGFloat(i) * (Layout.lfoHeight + Layout.lfoGap))
     }
@@ -151,6 +155,9 @@ struct ModGraphContent: View {
         if let band = source.band {
             let o = sourceOrigin(band)
             return CGPoint(x: o.x + Layout.sourceWidth, y: o.y + (source.isHit ? 57 : 38))
+        }
+        if source == .beat {
+            return CGPoint(x: Layout.margin + Layout.sourceWidth, y: beatTop + Layout.beatHeight / 2)
         }
         let o = lfoOrigin(source.lfoIndex ?? 0)
         return CGPoint(x: o.x + Layout.sourceWidth, y: o.y + Layout.lfoHeight / 2)
@@ -251,6 +258,10 @@ struct ModGraphContent: View {
                     .offset(x: lfoOrigin(i).x, y: lfoOrigin(i).y)
                 sourcePort(source, width: width)
             }
+
+            LiveBeatNode(width: Layout.sourceWidth, height: Layout.beatHeight)
+                .offset(x: Layout.margin, y: beatTop)
+            sourcePort(.beat, width: width)
 
             ForEach(Array(parameterNodes.enumerated()), id: \.element) { i, id in
                 LiveParamNode(param: ParameterRegistry.definition(id), highlighted: hoverTarget == id,
@@ -605,5 +616,31 @@ private struct LFONode: View {
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(color.opacity(0.6)))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("LFO \(index + 1), \(shape.label), \(String(format: "%.2f", rate)) hertz")
+    }
+}
+
+/// The tempo's beat: BPM and a light that flashes on every beat; its output is the Beat pulse.
+private struct LiveBeatNode: View {
+    let width: CGFloat
+    let height: CGFloat
+    @EnvironmentObject private var live: LiveStats
+
+    var body: some View {
+        let tempo = live.stats.tempo
+        HStack(spacing: 8) {
+            Text("Beat").font(.headline)
+            Spacer()
+            Text(tempo.bpm > 0 ? String(format: "%.1f BPM", tempo.bpm) : "no tempo")
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Circle().fill(Color.yellow.opacity(0.15 + 0.85 * Double(tempo.beatPulse)))
+                .overlay(Circle().strokeBorder(Color.yellow.opacity(0.6)))
+                .frame(width: 12, height: 12)
+        }
+        .padding(.horizontal, 10)
+        .frame(width: width, height: height)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.yellow.opacity(0.6)))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tempo.bpm > 0 ? String(format: "Beat, %.0f BPM", tempo.bpm) : "Beat, no tempo")
     }
 }

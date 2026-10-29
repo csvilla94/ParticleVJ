@@ -43,6 +43,8 @@ struct FrameStats: Sendable {
     /// LFO 1…4 outputs (−1…1).
     var lfos = SIMD4<Float>(repeating: 0)
     var lfoCyclePositions = SIMD4<Float>(repeating: 0)
+    /// Detected or tapped tempo and the beat clock.
+    var tempo = TempoState()
 }
 
 /// What the AI depth map was computed from. When it changes, results for the old source
@@ -85,6 +87,8 @@ final class RenderLoop {
     private let audioMeter: AudioMeter   // render thread only after start()
     private let modulator = Modulator()  // render thread only after start()
     private let routes: TryLockBox<(version: Int, routes: [ModRoute])>
+    /// Tap tempo: the FrameClock time of the latest tap, handed over by the main thread.
+    private let pendingTap = TryLockBox<UInt64?>(nil)
 
     init(renderer: Renderer, syphon: SyphonOutput, params: TryLockBox<ParamSnapshot>,
          video: TryLockBox<(any VideoSource)?>, audioRing: OpaquePointer,
@@ -120,6 +124,11 @@ final class RenderLoop {
 
     /// Main thread: publish under a new Syphon server. The render thread switches to it at
     /// the next frame; the old server is stopped on the main thread afterwards.
+    /// Main thread: a tap-tempo tap just happened (lines the beat grid up with it).
+    func tapBeat() {
+        pendingTap.set(FrameClock.now())
+    }
+
     func replaceSyphon(with server: SyphonOutput) {
         pendingSyphon.set(server)
     }
@@ -214,10 +223,16 @@ final class RenderLoop {
                 // Simulation step: time since the previous frame, capped so a stall can't explode springs.
                 let simDt = Float(min(FrameClock.seconds(ticks: cpuStart - lastFrameTime), 1.0 / 20.0))
                 // Audio: drain what arrived since the last frame (lock-free), then modulation.
-                audioMeter.update(dt: simDt, settings: BandSettings(base))
-                lfoBank.advance(dt: simDt, snapshot: base)
+                audioMeter.update(dt: simDt, settings: BandSettings(base), tempo: TempoSettings(base))
+                if let tap = pendingTap.tryExchange(nil), let tap {
+                    audioMeter.alignBeat(secondsAgo: Float(FrameClock.seconds(ticks: cpuStart &- min(tap, cpuStart))))
+                }
+                let tempo = audioMeter.tempoState
+                let beatClock = tempo.bpm > 0 ? tempo.beatPosition : nil
+                lfoBank.advance(dt: simDt, snapshot: base, beatPosition: beatClock)
                 modulator.refresh(from: routes)
-                snapshot = modulator.apply(to: base, inputs: ModInputs(bands: audioMeter.bands, lfos: lfoBank.values),
+                snapshot = modulator.apply(to: base, inputs: ModInputs(bands: audioMeter.bands, lfos: lfoBank.values,
+                                                                       beat: tempo.beatPulse),
                                            dt: simDt)
 
                 var isNewVideoFrame = false
@@ -299,7 +314,10 @@ final class RenderLoop {
                 let orbit = cameraLFO.advance(dt: simDt, rate: snapshot[.cameraLFORate],
                                               depth: snapshot[.cameraLFODepth],
                                               shape: LFOShape(rawValue: snapshot[.cameraLFOShape]) ?? .sine,
-                                              phaseOffsetDegrees: snapshot[.cameraLFOPhase])
+                                              phaseOffsetDegrees: snapshot[.cameraLFOPhase],
+                                              syncedPhase: snapshot.bool(.cameraLFOSync)
+                                                  ? beatClock.map { $0 / Double(max(snapshot[.cameraLFODivision], 0.25)) }
+                                                  : nil)
                 particleSettings.camera.yawDegrees += orbit.x
                 particleSettings.camera.pitchDegrees += orbit.y
 
@@ -408,6 +426,7 @@ final class RenderLoop {
                     s.modulation = modulator.offsets
                     s.lfos = lfoBank.values
                     s.lfoCyclePositions = lfoBank.cyclePositions
+                    s.tempo = audioMeter.tempoState
                     stats.trySet(s)
                 }
 

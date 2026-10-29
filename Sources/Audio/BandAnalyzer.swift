@@ -98,6 +98,9 @@ final class BandAnalyzer {
     private var sinceHit = SIMD3<Float>(repeating: 1)
     private var hits = SIMD3<Int32>(repeating: 0)
     private(set) var output = AudioBands()
+    /// Called once per hop with an onset value (dB of new sound, weighted toward the low end)
+    /// and the hop length in seconds: the tempo tracker's input.
+    var onHop: ((Float, Float) -> Void)?
 
     init() {
         guard let setup = vDSP_create_fftsetup(vDSP_Length(11), FFTRadix(kFFTRadix2)) else {
@@ -220,6 +223,7 @@ final class BandAnalyzer {
         let loudest = bandDB.max()
 
         // Pass 2: level and hits.
+        var fluxes = SIMD3<Float>(repeating: 0)
         for i in 0..<3 {
             guard present[i] > 0 else {
                 output.decibels[i] = -120
@@ -240,6 +244,7 @@ final class BandAnalyzer {
             // A band more than 40 dB under the loudest one is masked (a kick's faint click in
             // the highs isn't a hat). After a hit the band re-arms once flux drops back.
             let flux = 10 * log10((previous[i] + rise[i] + 1e-12) / (previous[i] + 1e-12))
+            fluxes[i] = bandDB[i] > Self.silenceDB ? flux : 0
             let k = 3 - 2.25 * settings.sensitivity[i]
             let needed = max(Self.minRiseDB, fluxMean[i] + k * fluxVariance[i].squareRoot())
             // Noise wobbles a band by about 1/√bins, so narrow bands (Low has ~6 bins) need more.
@@ -261,5 +266,6 @@ final class BandAnalyzer {
             fluxMean[i] += delta * statsBlend
             fluxVariance[i] += (delta * delta - fluxVariance[i]) * statsBlend
         }
+        onHop?(0.5 * fluxes.x + 0.3 * fluxes.y + 0.2 * fluxes.z, hopTime)
     }
 }

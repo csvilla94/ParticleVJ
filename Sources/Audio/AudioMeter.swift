@@ -49,9 +49,16 @@ final class AudioMeter {
     private var scratch: [Float]
     private var ballistics = MeterBallistics()
     private let analyzer = BandAnalyzer()
+    private let tempo = TempoTracker()
+    private var tempoSettings = TempoSettings()
 
     init(ring: OpaquePointer) {
         self.ring = ring
+        defer {
+            analyzer.onHop = { [tempo, unowned self] onset, hopTime in
+                tempo.addOnset(onset, hopTime: hopTime, settings: self.tempoSettings)
+            }
+        }
         readPosition = PVAudioRingWritten(ring)
         scratch = [Float](repeating: 0, count: Int(PVAudioRingCapacity(ring) / 2))
     }
@@ -59,13 +66,20 @@ final class AudioMeter {
     var levels: AudioLevels { ballistics.levels }
     var bands: AudioBands { analyzer.output }
     func takeBandHits() -> SIMD3<Int32> { analyzer.takeHits() }
+    var tempoState: TempoState { tempo.state }
+    /// Tap tempo: a beat happened `secondsAgo`.
+    func alignBeat(secondsAgo: Float) { tempo.alignBeat(secondsAgo: secondsAgo) }
 
     /// Reads new samples, then advances the meter and the bands by `dt` seconds.
     @discardableResult
-    func update(dt: Float, settings: BandSettings) -> AudioLevels {
+    func update(dt: Float, settings: BandSettings, tempo tempoSettings: TempoSettings = TempoSettings()) -> AudioLevels {
         let gain = AudioLevels.linear(decibels: settings.inputGainDB)
         let sampleRate = PVAudioRingSampleRate(ring)
-        defer { analyzer.advanceFrame(dt: dt, settings: settings, live: sampleRate > 0) }
+        self.tempoSettings = tempoSettings
+        defer {
+            analyzer.advanceFrame(dt: dt, settings: settings, live: sampleRate > 0)
+            tempo.advance(dt: dt, settings: tempoSettings)
+        }
         let written = PVAudioRingWritten(ring)
         // Fell behind (or the ring was idle a long time): only the newest half is safe to read.
         let maxRead = UInt64(scratch.count)

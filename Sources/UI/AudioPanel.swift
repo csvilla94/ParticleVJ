@@ -33,6 +33,8 @@ struct AudioPanel: View {
                 LiveLevelMeter()
                 control(.audioGain)
 
+                TempoControls()
+
                 Text("Bands").font(.subheadline.weight(.semibold)).padding(.top, 4)
                 ForEach(AudioBand.allCases, id: \.rawValue) { band in
                     LiveBandMeter(band: band, range: bandRange(band))
@@ -186,4 +188,78 @@ private struct LiveBandMeter: View {
     let range: String
     @EnvironmentObject private var live: LiveStats
     var body: some View { BandMeter(band: band, bands: live.stats.bands, range: range) }
+}
+
+/// Tempo: the BPM and a beat light per beat of the bar, Detect or Manual / tap, ½× / 2× for a
+/// half- or double-time guess, and the range detected tempos fold into.
+private struct TempoControls: View {
+    @EnvironmentObject private var registry: ParameterRegistry
+    @EnvironmentObject private var state: AppState
+    @State private var taps: [Date] = []
+
+    private var manual: Bool { registry.value(.tempoMode) == TempoMode.manual.rawValue }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Tempo").font(.subheadline.weight(.semibold)).padding(.top, 4)
+            HStack(spacing: 10) {
+                LiveTempoReadout()
+                Spacer()
+                Button("Tap", action: tap)
+                    .help("Tap along to the beat: sets the tempo and lines the beat up with your taps")
+            }
+            ParamControl(param: ParameterRegistry.definition(.tempoMode), value: registry.binding(for: .tempoMode))
+            if manual {
+                ParamControl(param: ParameterRegistry.definition(.tempoManualBPM),
+                             value: registry.binding(for: .tempoManualBPM))
+            } else {
+                ParamControl(param: ParameterRegistry.definition(.tempoMultiplier),
+                             value: registry.binding(for: .tempoMultiplier))
+                ParamControl(param: ParameterRegistry.definition(.tempoMinBPM),
+                             value: registry.binding(for: .tempoMinBPM))
+            }
+        }
+    }
+
+    /// Two or more taps less than 2 s apart set a manual tempo (average of the last four
+    /// intervals); every tap also lines the beat grid up with it.
+    private func tap() {
+        let now = Date()
+        if let last = taps.last, now.timeIntervalSince(last) > 2 { taps.removeAll() }
+        taps.append(now)
+        taps = Array(taps.suffix(5))
+        if taps.count >= 2 {
+            let interval = taps.last!.timeIntervalSince(taps.first!) / Double(taps.count - 1)
+            registry.set([.tempoMode: TempoMode.manual.rawValue, .tempoManualBPM: Float(60 / interval)])
+        }
+        state.renderLoop?.tapBeat()
+    }
+}
+
+/// BPM, how sure the detector is, and four lights stepping through the bar.
+private struct LiveTempoReadout: View {
+    @EnvironmentObject private var live: LiveStats
+
+    var body: some View {
+        let tempo = live.stats.tempo
+        let beat = Int(floor(tempo.beatPosition)) % 4
+        HStack(spacing: 8) {
+            Text(tempo.bpm > 0 ? String(format: "%.1f", tempo.bpm) : "–")
+                .font(.title3.monospacedDigit().weight(.semibold))
+            Text("BPM").font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 3) {
+                ForEach(0..<4, id: \.self) { i in
+                    Circle()
+                        .fill(i == beat && tempo.bpm > 0
+                              ? Color.yellow.opacity(0.4 + 0.6 * Double(tempo.beatPulse)) : Color.secondary.opacity(0.25))
+                        .frame(width: 8, height: 8)
+                }
+            }
+            if tempo.bpm > 0, tempo.confidence < 0.2 {
+                Text("unsure").font(.caption).foregroundStyle(.orange)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tempo.bpm > 0 ? String(format: "Tempo %.0f BPM", tempo.bpm) : "Tempo unknown")
+    }
 }

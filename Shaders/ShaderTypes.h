@@ -92,7 +92,10 @@ typedef struct {
     float turbulence;          // drift speed, output heights per second
     float turbulenceFrequency; // 1 / turbulence size (output heights)
     float turbulenceSpeed;     // how fast the field itself evolves
-    float _pad3[3];
+    // Edges (owner request, TouchDesigner's Edge TOP): outlines where brightness changes.
+    float edge;                // 0 = the picture, 1 = only its edges
+    float edgeStrength;        // how bold the edges are
+    float _pad3;
 } ParticleUniforms;
 
 /// Where particle depth comes from (M1.8).

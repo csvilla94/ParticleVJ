@@ -85,6 +85,9 @@ struct ParamPanel: View {
         switch id {
         case .colorMapping, .colorPreservation: return registry.value(.colorPalette) >= 0.5
         case .depthSmoothing: return registry.value(.depthSource) == Float(DepthSourceAI.rawValue)
+        case .particleEdgeStrength: return registry.value(.particleEdge) > 0
+        case .cameraLFORate: return registry.value(.cameraLFOSync) < 0.5
+        case .cameraLFODivision: return registry.value(.cameraLFOSync) >= 0.5
         case .cloudLife, .cloudVariance, .cloudFade, .cloudTurbulence, .cloudTurbulenceSize, .cloudTurbulenceSpeed:
             return registry.value(.cloudEnabled) >= 0.5
         default: return true

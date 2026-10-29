@@ -31,9 +31,14 @@ struct CameraLFO {
     private(set) var phase: Double = 0
 
     /// Advances by `dt` seconds and returns the (yaw, pitch) offset in degrees.
+    /// `syncedPhase`: cycles from the beat clock when the orbit is synced (replaces Rate).
     mutating func advance(dt: Float, rate: Float, depth: Float, shape: LFOShape,
-                          phaseOffsetDegrees: Float) -> SIMD2<Float> {
-        phase = (phase + Double(rate * dt)).truncatingRemainder(dividingBy: 1_000_000)
+                          phaseOffsetDegrees: Float, syncedPhase: Double? = nil) -> SIMD2<Float> {
+        if let syncedPhase {
+            phase = syncedPhase
+        } else {
+            phase = (phase + Double(rate * dt)).truncatingRemainder(dividingBy: 1_000_000)
+        }
         let offset = Double(phaseOffsetDegrees) / 360
         return SIMD2(Self.wave(shape, phase), Self.wave(shape, phase + offset)) * depth
     }
@@ -83,9 +88,14 @@ struct LFOBank {
     /// Where each LFO is in its cycle, 0…1 (for the scopes).
     private(set) var cyclePositions = SIMD4<Float>(repeating: 0)
 
-    mutating func advance(dt: Float, snapshot: ParamSnapshot) {
+    /// `beatPosition`: the tempo tracker's beat clock; synced LFOs lock to it (nil: no tempo).
+    mutating func advance(dt: Float, snapshot: ParamSnapshot, beatPosition: Double? = nil) {
         for i in 0..<Self.count {
-            phases[i] = (phases[i] + Double(snapshot[Self.rateID(i)] * dt)).truncatingRemainder(dividingBy: 1_000_000)
+            if snapshot.bool(Self.syncID(i)), let beats = beatPosition {
+                phases[i] = beats / Double(max(snapshot[Self.divisionID(i)], 0.25))
+            } else {
+                phases[i] = (phases[i] + Double(snapshot[Self.rateID(i)] * dt)).truncatingRemainder(dividingBy: 1_000_000)
+            }
             let shape = LFOShape(rawValue: snapshot[Self.shapeID(i)]) ?? .sine
             values[i] = CameraLFO.wave(shape, phases[i])
             cyclePositions[i] = Float(phases[i] - floor(phases[i]))
@@ -98,6 +108,24 @@ struct LFOBank {
         case 1: return .lfo2Rate
         case 2: return .lfo3Rate
         default: return .lfo4Rate
+        }
+    }
+
+    static func syncID(_ i: Int) -> ParamID {
+        switch i {
+        case 0: return .lfo1Sync
+        case 1: return .lfo2Sync
+        case 2: return .lfo3Sync
+        default: return .lfo4Sync
+        }
+    }
+
+    static func divisionID(_ i: Int) -> ParamID {
+        switch i {
+        case 0: return .lfo1Division
+        case 1: return .lfo2Division
+        case 2: return .lfo3Division
+        default: return .lfo4Division
         }
     }
 
