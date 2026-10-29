@@ -2,8 +2,12 @@
 // frames, reads back a few pixels (orientation and channel order), and, for clips made
 // by Tools/make-test-video.sh, decodes each frame's number to find skips and repeats.
 //
+// Orientation: Syphon frames follow the OpenGL convention (first row = bottom of the
+// image), which is how Resolume reads them. This probe reads them the same way, so
+// "top-left" here is what Resolume shows top-left, and saved PNGs are upright as in Resolume.
+//
 // Build (after building the app, so Syphon.framework exists):
-//   P=build/DerivedData/Build/Products/Debug
+//   P=build/DerivedData/Build/Products/Release   # or Debug
 //   xcrun swiftc -O -F $P -framework Syphon -Xlinker -rpath -Xlinker "$PWD/$P" \
 //     Tools/syphon-probe.swift -o build/syphon-probe
 // Run:  build/syphon-probe [seconds] [--counter] [--save frame.png]
@@ -35,8 +39,9 @@ while found == nil && Date() < findDeadline {
 guard let desc = found else { print("NO SERVER"); exit(1) }
 print("server:", desc[SyphonServerDescriptionNameKey] ?? "?", "app:", desc[SyphonServerDescriptionAppNameKey] ?? "?")
 
-/// Reads one row of the frame, 4 bytes per pixel (BGRA).
-func readRow(_ tex: MTLTexture, y: Int) -> [UInt8] {
+/// Reads one image row (y = 0 is the top as Resolume shows it), 4 bytes per pixel (BGRA).
+func readRow(_ tex: MTLTexture, y imageY: Int) -> [UInt8] {
+    let y = tex.height - 1 - imageY
     let bytesPerRow = tex.width * 4
     let buffer = device.makeBuffer(length: bytesPerRow, options: .storageModeShared)!
     let cb = queue.makeCommandBuffer()!
@@ -125,7 +130,14 @@ func save(_ tex: MTLTexture, to path: String) {
         print("could not save \(path)")
         return
     }
-    CGImageDestinationAddImage(dest, image, nil)
+    // Syphon rows are bottom-up; flip so the PNG is upright as Resolume shows it.
+    let flipped = CGContext(data: nil, width: tex.width, height: tex.height, bitsPerComponent: 8,
+                            bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: info.rawValue)!
+    flipped.translateBy(x: 0, y: CGFloat(tex.height))
+    flipped.scaleBy(x: 1, y: -1)
+    flipped.draw(image, in: CGRect(x: 0, y: 0, width: tex.width, height: tex.height))
+    CGImageDestinationAddImage(dest, flipped.makeImage()!, nil)
     print(CGImageDestinationFinalize(dest) ? "saved \(path)" : "could not save \(path)")
 }
 
