@@ -16,38 +16,74 @@ struct ParamPanel: View {
         ("test", "Test signal"),
     ]
 
+    /// The boxes in this panel, in order. Every parameter of the groups above appears in
+    /// exactly one (ParamPanelLayoutTests checks it).
+    static let sections: [(title: String, ids: [ParamID])] = [
+        ("Particles", [.particleCount, .particleSize, .particleShape, .particleOpacity, .particleExposure, .particleFill]),
+        ("Image", [.particleBrightness, .particleContrast, .particleSampling, .particleThreshold, .particleSoftness,
+                   .particleEdge, .particleEdgeStrength]),
+        ("Motion", [.particleFidelity, .particleDisplacement]),
+        ("Living cloud", [.cloudEnabled, .cloudLife, .cloudVariance, .cloudFade, .cloudTurbulence,
+                          .cloudTurbulenceSize, .cloudTurbulenceSpeed]),
+        ("Depth (3D)", [.depthSource, .depthAmount, .depthNoise, .depthNoiseScale, .depthNoiseSpeed, .depthSmoothing]),
+        ("Camera", [.cameraYaw, .cameraPitch, .cameraRoll, .cameraDistance, .cameraFOV, .cameraPanX, .cameraPanY]),
+        ("Orbit", [.cameraLFODepth, .cameraLFORate, .cameraLFOSync, .cameraLFODivision, .cameraLFOShape, .cameraLFOPhase]),
+        ("Color", [.colorPalette, .colorMapping, .colorPreservation]),
+        ("Output", [.outputMode, .outputFit, .outputResolution, .outputCustomWidth, .outputCustomHeight,
+                    .outputTargetFPS, .outputAlpha]),
+        ("Test signal", [.testPattern, .testHueSpeed, .testBrightness]),
+    ]
+
+    /// Collapsed boxes, remembered between launches (titles, separated by "|").
+    @AppStorage("paramPanel.collapsed") private var collapsedRaw = ""
+
+    private func collapsed(_ title: String) -> Binding<Bool> {
+        Binding(
+            get: { collapsedRaw.split(separator: "|").contains(Substring(title)) },
+            set: { isCollapsed in
+                var set = Set(collapsedRaw.split(separator: "|").map(String.init))
+                if isCollapsed { set.insert(title) } else { set.remove(title) }
+                collapsedRaw = set.sorted().joined(separator: "|")
+            })
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                PresetPanel()
-                Divider()
-                ForEach(Self.groups, id: \.id) { group in
-                    Text(group.title).font(.headline)
-                    ForEach(ParameterRegistry.definitions.filter { $0.id.group == group.id && isVisible($0.id) }) { param in
-                        Group {
-                            // Only a modulated slider follows the live stats (30× a second);
-                            // the panel itself doesn't, so it isn't rebuilt on every refresh.
-                            if isModulated(param.id) {
-                                LiveParamControl(param: param, value: registry.binding(for: param.id))
-                            } else {
-                                ParamControl(param: param, value: registry.binding(for: param.id))
-                            }
+            VStack(alignment: .leading, spacing: 10) {
+                PanelBox(title: "Presets", collapsed: collapsed("Presets")) { PresetPanel(showsTitle: false) }
+                ForEach(Self.sections, id: \.title) { section in
+                    PanelBox(title: section.title, collapsed: collapsed(section.title)) {
+                        ForEach(section.ids.filter(isVisible), id: \.self) { id in
+                            row(ParameterRegistry.definition(id))
                         }
-                        .disabled(!isActive(param.id))
-                            .contextMenu { if param.modulatable { modulateMenu(param) } }
-                    }
-                    if group.id == "output" {
-                        SyphonNameField()
-                    }
-                    if group.id == "depth", registry.value(.depthSource) == Float(DepthSourceAI.rawValue) {
-                        AIDepthStatus()
+                        if section.title == "Output" {
+                            SyphonNameField()
+                        }
+                        if section.title == "Depth (3D)", registry.value(.depthSource) == Float(DepthSourceAI.rawValue) {
+                            AIDepthStatus()
+                        }
                     }
                 }
                 Button("Reset all") { registry.resetAll() }
+                    .padding(.top, 4)
             }
-            .padding(16)
+            .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func row(_ param: Parameter) -> some View {
+        Group {
+            // Only a modulated slider follows the live stats (30× a second); the panel
+            // itself doesn't, so it isn't rebuilt on every refresh.
+            if isModulated(param.id) {
+                LiveParamControl(param: param, value: registry.binding(for: param.id))
+            } else {
+                ParamControl(param: param, value: registry.binding(for: param.id))
+            }
+        }
+        .disabled(!isActive(param.id))
+        .contextMenu { if param.modulatable { modulateMenu(param) } }
     }
 
     private func isModulated(_ id: ParamID) -> Bool {
@@ -308,5 +344,42 @@ struct ParamControl: View {
             ? Int(value).formatted()
             : String(format: span >= 20 ? "%.0f" : "%.2f", value)
         return number + (unit.isEmpty ? "" : " \(unit)")
+    }
+}
+
+/// A titled, collapsible box grouping related controls (right panel).
+struct PanelBox<Content: View>: View {
+    let title: String
+    @Binding var collapsed: Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                withAnimation(.easeOut(duration: 0.15)) { collapsed.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .rotationEffect(.degrees(collapsed ? 0 : 90))
+                        .foregroundStyle(.secondary)
+                    Text(title).font(.headline)
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
+            .accessibilityValue(collapsed ? "collapsed" : "expanded")
+            .accessibilityHint("Shows or hides these controls")
+
+            if !collapsed {
+                content()
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.2)))
     }
 }

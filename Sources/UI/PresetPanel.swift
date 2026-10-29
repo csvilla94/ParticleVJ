@@ -3,6 +3,8 @@ import SwiftUI
 /// Top of the right panel: one click recalls a look; Save stores the current controls and
 /// routes. Right-click a preset to update, rename or delete it.
 struct PresetPanel: View {
+    /// False inside a box that already shows the title.
+    var showsTitle = true
     @EnvironmentObject private var presets: PresetStore
     // Observed so "modified" updates as controls and routes change.
     @EnvironmentObject private var registry: ParameterRegistry
@@ -15,7 +17,7 @@ struct PresetPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Presets").font(.headline)
+                if showsTitle { Text("Presets").font(.headline) }
                 Spacer()
                 Button { presets.step(-1) } label: { Image(systemName: "chevron.left") }
                     .help("Previous preset (⌘[)").disabled(presets.names.isEmpty)
