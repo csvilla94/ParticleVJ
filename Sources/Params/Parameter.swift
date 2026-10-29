@@ -138,17 +138,20 @@ extension Parameter {
                   modulatable: true),
         Parameter(.particleOpacity, name: "Opacity", range: 0...1, default: 1,
                   modulatable: true),
-        Parameter(.colorPalette, name: "Palette", range: 0...Float(HalloweenPalettes.all.count - 1), default: 0,
+        // 0 = the clip's own colors; 1… = HalloweenPalettes.all[value - 1]. Picking a palette
+        // applies it at once (Color preservation defaults to mostly palette).
+        Parameter(.colorPalette, name: "Palette", range: 0...Float(HalloweenPalettes.all.count), default: 0,
                   modulatable: false,
-                  kind: .choice(HalloweenPalettes.all.enumerated().map {
-                      ParamChoice(value: Float($0.offset), label: $0.element.name)
-                  })),
+                  kind: .choice([ParamChoice(value: 0, label: HalloweenPalettes.clipColorsLabel)]
+                      + HalloweenPalettes.all.enumerated().map {
+                          ParamChoice(value: Float($0.offset + 1), label: $0.element.name)
+                      })),
         Parameter(.colorMapping, name: "Mapping", range: 0...2, default: 0, modulatable: false,
                   kind: .choice([ParamChoice(value: 0, label: "Brightness"),
                                  ParamChoice(value: 1, label: "Height"),
                                  ParamChoice(value: 2, label: "Speed")])),
-        // 1 = the clip's own colors, 0 = fully palette-colored.
-        Parameter(.colorPreservation, name: "Color preservation", range: 0...1, default: 1,
+        // With a palette chosen: 1 = the clip's own colors, 0 = fully palette-colored.
+        Parameter(.colorPreservation, name: "Color preservation", range: 0...1, default: 0.25,
                   modulatable: true),
     ]
 }

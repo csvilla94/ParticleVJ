@@ -13,7 +13,7 @@ struct ParticleSettings {
     var contrast: Float      // 0..3
     var sampling: Float      // 0..1
     var opacity: Float       // 0..1
-    var palette: Int
+    var palette: Int         // 0 = clip colors, 1… = HalloweenPalettes.all[palette - 1]
     var mapping: PaletteMapping
     var colorPreservation: Float
 
@@ -137,8 +137,10 @@ final class ParticleSystem {
         u.fill = settings.fill
         u.brightness = settings.brightness
         u.contrast = settings.contrast
-        u.colorPreservation = settings.colorPreservation
-        u.paletteV = PaletteTexture.v(row: min(max(settings.palette, 0), paletteCount - 1), count: paletteCount)
+        // "Clip colors" ignores the palette entirely, whatever Color preservation is set to.
+        let row = settings.palette - 1
+        u.colorPreservation = row < 0 ? 1 : settings.colorPreservation
+        u.paletteV = PaletteTexture.v(row: min(max(row, 0), paletteCount - 1), count: paletteCount)
         u.paletteMapping = settings.mapping.rawValue
         u.opacity = settings.opacity
 

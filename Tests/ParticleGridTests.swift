@@ -56,6 +56,9 @@ final class PaletteTests: XCTestCase {
     func testPaletteParameterCoversEveryPalette() {
         let param = ParameterRegistry.definition(.colorPalette)
         guard case .choice(let options) = param.kind else { return XCTFail("palette should be a choice") }
-        XCTAssertEqual(options.map(\.label), HalloweenPalettes.all.map(\.name))
+        XCTAssertEqual(options.map(\.label), [HalloweenPalettes.clipColorsLabel] + HalloweenPalettes.all.map(\.name))
+        XCTAssertEqual(param.defaultValue, 0, "default must be the clip's own colors")
+        XCTAssertLessThan(ParameterRegistry.definition(.colorPreservation).defaultValue, 0.5,
+                          "picking a palette should show it without touching other controls")
     }
 }

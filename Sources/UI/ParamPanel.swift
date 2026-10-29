@@ -19,6 +19,7 @@ struct ParamPanel: View {
                     Text(group.title).font(.headline)
                     ForEach(ParameterRegistry.definitions.filter { $0.id.group == group.id }) { param in
                         ParamControl(param: param, value: registry.binding(for: param.id))
+                            .disabled(!isActive(param.id))
                     }
                 }
                 Button("Reset all") { registry.resetAll() }
@@ -27,11 +28,54 @@ struct ParamPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
+
+    /// Palette mapping and blend only matter once a palette is chosen.
+    private func isActive(_ id: ParamID) -> Bool {
+        switch id {
+        case .colorMapping, .colorPreservation: return registry.value(.colorPalette) >= 0.5
+        default: return true
+        }
+    }
 }
 
 extension ParameterRegistry {
     func binding(for id: ParamID) -> Binding<Float> {
         Binding(get: { self.value(id) }, set: { self.set(id, $0) })
+    }
+}
+
+/// One clickable palette: a swatch drawn from the same stops baked into the GPU texture.
+private struct PaletteTile: View {
+    let option: ParamChoice
+    let selected: Bool
+    let action: () -> Void
+
+    private var palette: Palette? {
+        let i = Int(option.value) - 1
+        return HalloweenPalettes.all.indices.contains(i) ? HalloweenPalettes.all[i] : nil
+    }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 3) {
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(palette.map { AnyShapeStyle(LinearGradient(gradient: $0.gradient,
+                                                                     startPoint: .leading, endPoint: .trailing)) }
+                          ?? AnyShapeStyle(Color.secondary.opacity(0.25)))
+                    .frame(height: 16)
+                    .overlay {
+                        if palette == nil { Text("Clip").font(.caption2).foregroundStyle(.secondary) }
+                    }
+                Text(option.label).font(.caption).lineLimit(1)
+            }
+            .padding(4)
+            .background(RoundedRectangle(cornerRadius: 5)
+                .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 2))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(option.label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -54,18 +98,15 @@ struct ParamControl: View {
             Toggle(param.name, isOn: Binding(get: { value >= 0.5 }, set: { value = $0 ? 1 : 0 }))
         case .choice(let options) where param.id == .colorPalette:
             VStack(alignment: .leading, spacing: 6) {
-                Picker(param.name, selection: $value) {
+                Text(param.name)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                          spacing: 8) {
                     ForEach(options, id: \.self) { option in
-                        Text(option.label).tag(option.value)
+                        PaletteTile(option: option, selected: Int(value.rounded()) == Int(option.value)) {
+                            value = option.value
+                        }
                     }
                 }
-                .pickerStyle(.menu)
-                // Swatch drawn from the same stops that are baked into the GPU texture.
-                let index = min(max(Int(value.rounded()), 0), HalloweenPalettes.all.count - 1)
-                RoundedRectangle(cornerRadius: 3)
-                    .fill(LinearGradient(gradient: HalloweenPalettes.all[index].gradient,
-                                         startPoint: .leading, endPoint: .trailing))
-                    .frame(height: 14)
             }
         case .choice(let options):
             VStack(alignment: .leading, spacing: 4) {

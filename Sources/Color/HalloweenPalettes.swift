@@ -1,6 +1,9 @@
 /// Basic Halloween palettes, built from the colors in docs/ARCHITECTURE.md §7. Order is
 /// the `color.palette` parameter's value, so append new palettes rather than reordering.
 enum HalloweenPalettes {
+    /// Label of `color.palette` value 0: no palette, the clip's own colors.
+    static let clipColorsLabel = "Clip colors"
+
     static let pumpkinOrange = "#FF7518"
     static let deepPurple = "#3B0A57"
     static let toxicGreen = "#39FF14"

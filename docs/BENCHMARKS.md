@@ -94,6 +94,12 @@ baseline itself varies at ~32 dB because Fidelity 0.8 keeps a sub-pixel wander):
 | Opacity | 0.5 | 15.0 dB | mean gray 73.8 → 54.3 |
 | Color preservation | 0 | — | bars recolored along the palette (screenshot) |
 | Mapping: Height / Speed | — | — | tint by height / by particle speed (screenshots) |
-| Palette | — | **not verified** | menu can't be operated from the background test harness |
+| Palette | each tile | — | after the fix below: Toxic, Jack-o'-Lantern, Ghost and Clip colors each give a distinct look on a dark, desaturated, blue-tinted 1080p clip (screenshots) |
+
+Owner feedback fixed in this milestone: Syphon output was upside down in Resolume (now
+published flipped; the probe reads frames as Resolume does), and picking a palette did
+nothing because Color preservation defaulted to 1. Now: "Clip colors" is the default,
+picking a palette applies it at preservation 0.25, Mapping and Color preservation are
+greyed out without a palette, and palettes are a grid of clickable swatches.
 | Target FPS 27.5 | — | — | Syphon: 550 frames in 20.0 s = 27.5 fps; GPU ~2.3 ms |
 
