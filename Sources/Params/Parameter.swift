@@ -40,6 +40,7 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case outputFit = "output.fit"
     case depthSource = "depth.source"
     case depthSmoothing = "depth.smoothing"
+    case audioGain = "audio.gain"
 }
 
 /// Values of `output.fit`.
@@ -94,6 +95,7 @@ enum ParamUnit: String, Sendable {
     case pixels = "px"
     case degrees = "°"
     case seconds = "s"
+    case decibels = "dB"
 }
 
 struct ParamChoice: Sendable, Hashable {
@@ -250,5 +252,9 @@ extension Parameter {
         Parameter(.outputFit, name: "Fit", range: 0...1, default: OutputFit.fit.rawValue, modulatable: false,
                   kind: .choice([ParamChoice(value: OutputFit.fit.rawValue, label: "Fit"),
                                  ParamChoice(value: OutputFit.fill.rawValue, label: "Fill")])),
+        // Audio (M2.1): input gain before metering (and, from M2.2, analysis). Not a modulation
+        // target: audio driving its own gain would feed back.
+        Parameter(.audioGain, name: "Input gain", range: -24...24, default: 0, unit: .decibels,
+                  modulatable: false),
     ]
 }

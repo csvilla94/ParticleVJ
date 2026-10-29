@@ -11,6 +11,7 @@ struct ParticleVJApp: App {
                 .environmentObject(delegate.state)
                 .environmentObject(delegate.state.registry)
                 .environmentObject(delegate.state.videoPlayer)
+                .environmentObject(delegate.state.audio)
                 .frame(minWidth: 1100, minHeight: 600)
         }
         .defaultSize(width: 1600, height: 900)

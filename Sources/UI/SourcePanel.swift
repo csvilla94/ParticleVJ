@@ -65,6 +65,9 @@ struct SourcePanel: View {
                     Text("No video or image loaded. The output shows the test signal.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+
+                Divider()
+                AudioPanel()
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)

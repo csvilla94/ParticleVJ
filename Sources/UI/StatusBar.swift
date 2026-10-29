@@ -25,6 +25,10 @@ struct StatusBar: View {
                          : Self.label(depth),
                          warn: depth != .ready && depth != .loading)
                 }
+                if stats.audio.rms > 0 {
+                    item("Audio", String(format: "%.0f dB", AudioLevels.decibels(stats.audio.rms)),
+                         warn: stats.audio.peak >= 1)
+                }
                 if stats.droppedFrames > 0 {
                     item("Dropped", "\(stats.droppedFrames)", warn: true)
                 }

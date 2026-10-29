@@ -33,6 +33,8 @@ struct FrameStats: Sendable {
     var depthMapsPerSecond: Double = 0
     var depthLatencyMs: Double = 0
     var depthInUse = false
+    /// Audio input level after Input gain (linear), from the render thread's meter.
+    var audio = AudioLevels()
 }
 
 /// What the AI depth map was computed from. When it changes, results for the old source
@@ -72,10 +74,12 @@ final class RenderLoop {
     private let running = TryLockBox(false)
     private let inFlight = DispatchSemaphore(value: RenderLoop.framesInFlight)
     private var thread: Thread?
+    private let audioMeter: AudioMeter   // render thread only after start()
 
     init(renderer: Renderer, syphon: SyphonOutput, params: TryLockBox<ParamSnapshot>,
-         video: TryLockBox<(any VideoSource)?>) {
+         video: TryLockBox<(any VideoSource)?>, audioRing: OpaquePointer) {
         self.renderer = renderer
+        audioMeter = AudioMeter(ring: audioRing)
         self.syphon = syphon
         self.params = params
         self.video = video
@@ -228,6 +232,8 @@ final class RenderLoop {
                 // Simulation step: time since the previous frame, capped so a stall can't explode springs.
                 let simDt = Float(min(FrameClock.seconds(ticks: cpuStart - lastFrameTime), 1.0 / 20.0))
                 let mode = OutputMode(rawValue: snapshot[.outputMode]) ?? .particles
+                // Audio: drain what arrived since the last frame (lock-free).
+                audioMeter.update(dt: simDt, gain: AudioLevels.linear(decibels: snapshot[.audioGain]))
 
                 var depthRequest: DepthFrameRequest?
                 var depthCapture: (estimator: DepthEstimator, sourceID: Int)?
@@ -325,6 +331,7 @@ final class RenderLoop {
                     s.depthMapsPerSecond = Double(depthCounts.maps) / seconds
                     s.depthLatencyMs = depthCounts.latencyMs
                     s.depthInUse = depthInUse
+                    s.audio = audioMeter.levels
                     shown = s
                     statsLog?.record(s, particles: particleCount, width: output.width, height: output.height,
                                      dropped: dropped)
@@ -364,6 +371,7 @@ final class RenderLoop {
                         s.depthState = .failed("couldn't create the model's buffers")
                     }
                     s.depthInUse = depthInUse
+                    s.audio = audioMeter.levels
                     stats.trySet(s)
                 }
 

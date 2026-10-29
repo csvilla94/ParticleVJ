@@ -173,6 +173,8 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.image]
+        NSMicrophoneUsageDescription: ParticleVJ listens to the audio input you choose to drive the visuals. Audio is analyzed live and never recorded.
+        NSAudioCaptureUsageDescription: ParticleVJ listens to the audio your Mac plays to drive the visuals. Audio is analyzed live and never recorded.
     sources:
       - path: Sources
       - path: Shaders
@@ -212,7 +214,7 @@ targets:
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_OBJC_BRIDGING_HEADER: Sources/App/BridgingHeader.h
-        HEADER_SEARCH_PATHS: $(SRCROOT)/Shaders
+        HEADER_SEARCH_PATHS: $(SRCROOT)/Shaders $(SRCROOT)/Sources/Audio
         MTL_HEADER_SEARCH_PATHS: $(SRCROOT)/Shaders
         MTL_FAST_MATH: YES
         MTL_ENABLE_DEBUG_INFO[config=Debug]: INCLUDE_SOURCE

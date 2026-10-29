@@ -45,5 +45,9 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>ParticleVJ listens to the audio your Mac plays to drive the visuals. Audio is analyzed live and never recorded.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>ParticleVJ listens to the audio input you choose to drive the visuals. Audio is analyzed live and never recorded.</string>
 </dict>
 </plist>

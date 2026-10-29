@@ -257,6 +257,14 @@ Results are only used for the source they were captured from; until the first re
 ### Phase 2: Audio engine
 Device selection → FFT + 3 bands + band controls → meters → Parameter Registry routes → mod matrix UI.
 
+| Milestone | Deliverable | Done when |
+|---|---|---|
+| **2.1 Audio input** | Input picker: None / System audio (Core Audio process tap, macOS 14.2+) / any input device (interface, BlackHole, …); HAL IOProc downmixes to mono into a lock-free ring (C, real-time safe) that the render thread drains each frame; input gain; RMS + peak meter (dBFS); unplug → "waiting", replug → resumes; choice remembered | The meter follows the owner's music from their interface or system audio; unplugging the device doesn't crash or stall rendering; render timing unchanged |
+| **2.2 Bands** | 2048-pt Hann FFT (vDSP, hop 512), 3 bands with adjustable edges, per band gain / sensitivity / threshold / attack / release / smoothing, envelope + spectral-flux transients; three band meters | Kick, mids and hats move their own meters on real music |
+| **2.3 Modulation** | Routes {band, target, depth ±, curve, smoothing} evaluated once per frame into the snapshot (modulatable parameters only); mod matrix UI; sliders show the modulated value | Audio visibly drives camera, depth and particle parameters in Resolume |
+
+**Audio input (M2.1):** the IOProc (Core Audio's real-time thread) only calls `PVAudioRingWriteDownmix` (C, no locks or allocation): all channels averaged to mono, appended to a 65,536-sample ring with an atomic write counter. The render thread reads whatever arrived since its last frame (at most the newest half of the ring) and updates the meter: RMS (10 ms attack, 300 ms release) and peak (0.8 s hold, then 24 dB/s). Device start/stop runs on a serial queue, never the main or render thread. System audio is a private aggregate device containing one global stereo process tap; it's rebuilt when the default output device changes. Input devices need the Microphone permission; system audio needs Screen & System Audio Recording. With an ad-hoc signed build, macOS may ask again after a rebuild.
+
 ### Phase 3: Advanced visuals
 Curl-noise turbulence → disintegration → trails → bloom → optical flow → density-follows-light → emitters → Halloween preset pack. Reference screenshots are needed here.
 
