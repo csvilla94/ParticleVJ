@@ -48,7 +48,7 @@ final class RenderLoop {
     let stats = TryLockBox(FrameStats())
 
     private let params: TryLockBox<ParamSnapshot>
-    private let video: TryLockBox<FileVideoSource?>
+    private let video: TryLockBox<(any VideoSource)?>
     /// A replacement Syphon server (e.g. after a rename), handed over by the main thread.
     private let pendingSyphon = TryLockBox<SyphonOutput?>(nil)
     private var syphon: SyphonOutput   // render thread only after start()
@@ -57,7 +57,7 @@ final class RenderLoop {
     private var thread: Thread?
 
     init(renderer: Renderer, syphon: SyphonOutput, params: TryLockBox<ParamSnapshot>,
-         video: TryLockBox<FileVideoSource?>) {
+         video: TryLockBox<(any VideoSource)?>) {
         self.renderer = renderer
         self.syphon = syphon
         self.params = params
@@ -93,7 +93,7 @@ final class RenderLoop {
     private func run() {
         var clock = FrameClock()
         var snapshot = params.get()
-        var videoSource: FileVideoSource?
+        var videoSource: (any VideoSource)?
         var videoFrame: VideoFrame?
         let videoDiag = VideoFrameDiagnostics.enabled ? VideoFrameDiagnostics() : nil
         let statsLog = StatsLog.fromEnvironment()
@@ -187,6 +187,7 @@ final class RenderLoop {
                 u.testPattern = snapshot.bool(.testPattern) ? 1 : 0
                 u.frameIndex = frameIndex
                 u.alphaOutput = snapshot.bool(.outputAlpha) ? 1 : 0
+                u.fillMode = snapshot[.outputFit] == OutputFit.fill.rawValue ? 1 : 0
                 if let videoFrame {
                     u.hasVideo = 1
                     u.videoSize = SIMD2<UInt32>(UInt32(videoFrame.texture.width), UInt32(videoFrame.texture.height))

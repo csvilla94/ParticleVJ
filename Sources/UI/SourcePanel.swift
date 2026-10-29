@@ -15,7 +15,7 @@ struct SourcePanel: View {
                 Text("Source").font(.headline)
 
                 HStack {
-                    Button("Open Video…") { importing = true }
+                    Button("Open…") { importing = true }
                         .keyboardShortcut("o")
                     if player.info != nil {
                         Button("Close") { player.close() }
@@ -29,9 +29,13 @@ struct SourcePanel: View {
                 if let info = player.info {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(info.name).lineLimit(2).truncationMode(.middle)
-                        Text("\(info.width)×\(info.height) · \(info.codec) · \(String(format: "%.2f", info.frameRate)) fps")
+                        Text(info.isStill ? "\(info.width)×\(info.height) · still image"
+                             : "\(info.width)×\(info.height) · \(info.codec) · \(String(format: "%.2f", info.frameRate)) fps")
                             .font(.caption).foregroundStyle(.secondary)
                     }
+                }
+
+                if let info = player.info, !info.isStill {
 
                     Divider()
                     Text("Playback").font(.headline)
@@ -56,15 +60,16 @@ struct SourcePanel: View {
 
                     ParamControl(param: ParameterRegistry.definition(.videoLoop),
                                  value: registry.binding(for: .videoLoop))
-                } else {
-                    Text("No video loaded. The output shows the test signal.")
+                }
+                if player.info == nil {
+                    Text("No video or image loaded. The output shows the test signal.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.movie]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.movie, .image]) { result in
             guard case .success(let url) = result else { return }
             Task { await player.open(url) }
         }

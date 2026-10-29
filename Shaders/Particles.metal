@@ -12,6 +12,24 @@ static uint pcgHash(uint v) {
 
 static float rand01(uint v) { return float(pcgHash(v)) * (1.0 / 4294967296.0); }
 
+// Smooth 3D value noise in -1..1 (hash corners, quintic fade). Cheap per particle; used for
+// the animated depth waves.
+static float hash3(int3 c) {
+    uint h = pcgHash(uint(c.x) * 73856093u ^ uint(c.y) * 19349663u ^ uint(c.z) * 83492791u);
+    return float(h) * (2.0 / 4294967296.0) - 1.0;
+}
+
+static float valueNoise(float3 p) {
+    int3 i = int3(floor(p));
+    float3 f = fract(p);
+    float3 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float x00 = mix(hash3(i), hash3(i + int3(1, 0, 0)), w.x);
+    float x10 = mix(hash3(i + int3(0, 1, 0)), hash3(i + int3(1, 1, 0)), w.x);
+    float x01 = mix(hash3(i + int3(0, 0, 1)), hash3(i + int3(1, 0, 1)), w.x);
+    float x11 = mix(hash3(i + int3(0, 1, 1)), hash3(i + int3(1, 1, 1)), w.x);
+    return mix(mix(x00, x10, w.y), mix(x01, x11, w.y), w.z);
+}
+
 // Places particles on a jittered stratified grid over homeRect (no visible grid lines),
 // at rest at home. Run when the count or the video area changes.
 kernel void initParticles(device Particle *particles [[buffer(BufferIndexParticles)]],
@@ -56,8 +74,9 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
 
     float lum = dot(lin, float3(0.2126, 0.7152, 0.0722));
     float perceptual = pow(lum, 1.0 / 2.2);
-    // Fade (don't kill) below the threshold.
-    float visible = u.threshold <= 0.0 ? 1.0 : smoothstep(u.threshold, u.threshold + 0.08, perceptual);
+    // Fade (don't kill) below the threshold; softness widens the fade (a soft mask).
+    float visible = u.threshold <= 0.0 ? 1.0
+        : smoothstep(u.threshold, u.threshold + max(u.thresholdSoftness, 0.001), perceptual);
 
     // Displacement: each particle orbits its home in its own direction, further when brighter.
     float seed = p.velSeed.w;
@@ -71,10 +90,18 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
                            cos(u.time * (0.4 + fract(seed * 7.3) * 0.6) + seed * 17.0));
     target += wander * (u.looseness * 0.03);
 
-    // Damped spring toward the target (semi-implicit Euler).
-    float2 pos = p.posLife.xy;
-    float2 vel = p.velSeed.xy;
-    vel += (u.stiffness * (target - pos) - u.damping * vel) * u.dt;
+    // Depth (reference 1): brightness plus animated noise, scaled into Z. The noise drifts
+    // through its third dimension over time, so depth pulses in waves across the picture.
+    float aspectX = u.outputSize.x / u.outputSize.y;
+    float n = valueNoise(float3(p.home.x * aspectX * u.depthNoiseScale, p.home.y * u.depthNoiseScale,
+                                u.time * u.depthNoiseSpeed));
+    float targetZ = (perceptual + u.depthNoise * n) * u.depthAmount;
+
+    // Damped spring toward the target (semi-implicit Euler), in 3D.
+    float3 pos = p.posLife.xyz;
+    float3 vel = p.velSeed.xyz;
+    float3 target3 = float3(target, targetZ);
+    vel += (u.stiffness * (target3 - pos) - u.damping * vel) * u.dt;
     pos += vel * u.dt;
 
     // Palette: a 256-wide gradient row, indexed by luminance, height or speed, blended
@@ -82,7 +109,7 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
     float t;
     switch (u.paletteMapping) {
         case PaletteMappingHeight: t = 1.0 - saturate((pos.y - u.homeRect.y) / u.homeRect.w); break;
-        case PaletteMappingSpeed:  t = saturate(length(vel * float2(aspect, 1.0)) * 8.0); break;
+        case PaletteMappingSpeed:  t = saturate(length(vel.xy * float2(aspect, 1.0)) * 8.0); break;
         default:                   t = perceptual; break;
     }
     constexpr sampler paletteSampler(filter::linear, address::clamp_to_edge);
@@ -95,8 +122,8 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
     }
     float3 color = mix(paletteColor, lin, u.colorPreservation);
 
-    p.posLife.xy = pos;
-    p.velSeed.xy = vel;
+    p.posLife.xyz = pos;
+    p.velSeed.xyz = vel;
     p.color = half4(half3(color), half(visible));
     particles[id] = p;
 }

@@ -149,6 +149,8 @@ half4  color     // current RGBA
 - Each frame: sample the video at `home` from a mip level chosen by *sampling resolution* → color and luminance.
 - *Brightness/contrast threshold* controls visibility (fade, don't kill). *Fidelity* = spring stiffness toward home. *Displacement* = luminance-driven offset plus noise. *Color preservation* = mix between video color and palette LUT. *Opacity* is global alpha.
 
+**3D (M1.7, reference 1):** world space is a plane one unit tall centred on the origin (x right, y up, z toward the camera). Each particle's spring target gains a Z of (perceptual brightness + Wave amount × 3D value noise(x, y, time × speed)) × Depth. The vertex shader projects with a perspective camera orbiting the plane (Angle/yaw, Tilt/pitch, Distance as a multiple of the fit distance, Field of view); at angle 0, tilt 0, distance 1 the plane exactly fills the frame. Point size scales with fit distance / view depth; spacing scales the same way, so the coverage normalization still holds. Blending stays additive and order-independent (no depth test), so overlapping layers show through each other; opaque squares with occlusion are a possible later option. Still images are decoded once into an IOSurface BGRA buffer and fed through the video path as a source that never advances.
+
 **Better reconstruction (recommended, Phase 3): density follows light.** Particles that stay below threshold for several frames respawn at a brighter location, chosen on the GPU by testing a few random candidate UVs. The same particle budget then lands where the image actually is, which sharpens reconstruction far more than raw count.
 
 **Rendering:**

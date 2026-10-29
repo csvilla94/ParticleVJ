@@ -8,6 +8,8 @@ import Foundation
 final class VideoPlayer: ObservableObject {
     struct Info: Equatable {
         var name: String
+        /// A still image: no playback controls.
+        var isStill = false
         var width: Int
         var height: Int
         var frameRate: Double
@@ -21,7 +23,7 @@ final class VideoPlayer: ObservableObject {
     @Published private(set) var errorMessage: String?
 
     /// Read by the render thread with `tryGet()`.
-    nonisolated let sourceBox = TryLockBox<FileVideoSource?>(nil)
+    nonisolated let sourceBox = TryLockBox<(any VideoSource)?>(nil)
     /// While a rebuilt queue seeks to the old position, the render thread keeps showing
     /// the last frame instead of switching to the new queue's first frame.
     nonisolated private let holdOutputSwitch = TryLockBox(false)
@@ -63,7 +65,7 @@ final class VideoPlayer: ObservableObject {
         let hold = holdOutputSwitch
         currentItemObserver = player.observe(\.currentItem, options: [.initial, .new]) { player, _ in
             guard !hold.get() else { return }
-            sourceBox.get()?.activeOutput.set(Self.videoOutput(of: player.currentItem))
+            (sourceBox.get() as? FileVideoSource)?.activeOutput.set(Self.videoOutput(of: player.currentItem))
         }
         loopSubscription = registry.$values
             .map { $0[ParameterRegistry.index(of: .videoLoop)] >= 0.5 }
@@ -75,6 +77,11 @@ final class VideoPlayer: ObservableObject {
 
     func open(_ url: URL) async {
         errorMessage = nil
+        let type = (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType
+        if type?.conforms(to: .image) == true {
+            await openImage(url)
+            return
+        }
         let asset = AVURLAsset(url: url)
         do {
             guard let track = try await asset.loadTracks(withMediaType: .video).first else {
@@ -99,6 +106,23 @@ final class VideoPlayer: ObservableObject {
             currentTime = 0
             rebuildQueue(at: 0, keepShowingLastFrame: false)
             play()
+        } catch {
+            errorMessage = "Couldn't open \(url.lastPathComponent): \(error.localizedDescription)"
+        }
+    }
+
+    /// A still image becomes a source that never advances; the player is stopped.
+    private func openImage(_ url: URL) async {
+        do {
+            let source = try await Task.detached(priority: .userInitiated) { try StillImageSource(url: url) }.value
+            pause()
+            teardownQueue()
+            asset = nil
+            videoTrack = nil
+            sourceBox.set(source)
+            info = Info(name: url.lastPathComponent, isStill: true, width: source.width, height: source.height,
+                        frameRate: 0, codec: "Image", duration: 0)
+            currentTime = 0
         } catch {
             errorMessage = "Couldn't open \(url.lastPathComponent): \(error.localizedDescription)"
         }
@@ -179,7 +203,7 @@ final class VideoPlayer: ObservableObject {
 
     private func releaseOutputSwitch() {
         holdOutputSwitch.set(false)
-        sourceBox.get()?.activeOutput.set(Self.videoOutput(of: player.currentItem))
+        (sourceBox.get() as? FileVideoSource)?.activeOutput.set(Self.videoOutput(of: player.currentItem))
     }
 
     private func attachOutputs(to items: [AVPlayerItem]) {
@@ -192,9 +216,9 @@ final class VideoPlayer: ObservableObject {
                 Task { @MainActor in self?.errorMessage = message }
             })
         }
-        if sourceBox.get() == nil, !items.isEmpty { sourceBox.set(FileVideoSource()) }
+        if !(sourceBox.get() is FileVideoSource), !items.isEmpty { sourceBox.set(FileVideoSource()) }
         if !holdOutputSwitch.get() {
-            sourceBox.get()?.activeOutput.set(Self.videoOutput(of: player.currentItem))
+            (sourceBox.get() as? FileVideoSource)?.activeOutput.set(Self.videoOutput(of: player.currentItem))
         }
     }
 

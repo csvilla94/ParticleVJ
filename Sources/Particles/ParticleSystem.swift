@@ -17,6 +17,13 @@ struct ParticleSettings {
     var mapping: PaletteMapping
     var colorPreservation: Float
     var alphaOutput: Bool
+    var softness: Float
+    var shape: SpriteShape
+    var depthAmount: Float
+    var depthNoise: Float
+    var depthNoiseScale: Float
+    var depthNoiseSpeed: Float
+    var camera: ParticleCamera
 
     init(_ snapshot: ParamSnapshot) {
         requestedCount = Int(snapshot[.particleCount])
@@ -34,6 +41,14 @@ struct ParticleSettings {
         mapping = PaletteMapping(rawValue: UInt32(snapshot[.colorMapping].rounded()))
         colorPreservation = snapshot[.colorPreservation]
         alphaOutput = snapshot.bool(.outputAlpha)
+        softness = snapshot[.particleSoftness]
+        shape = SpriteShape(rawValue: UInt32(snapshot[.particleShape].rounded()))
+        depthAmount = snapshot[.depthAmount]
+        depthNoise = snapshot[.depthNoise]
+        depthNoiseScale = snapshot[.depthNoiseScale]
+        depthNoiseSpeed = snapshot[.depthNoiseSpeed]
+        camera = ParticleCamera(yawDegrees: snapshot[.cameraYaw], pitchDegrees: snapshot[.cameraPitch],
+                                distance: snapshot[.cameraDistance], fovDegrees: snapshot[.cameraFOV])
     }
 }
 
@@ -130,10 +145,12 @@ final class ParticleSystem {
         u.sampleLod = max(0, log2(max(cellPx, 1))) + (1 - settings.sampling) * 5
         u.pointSize = min(64, max(1, settings.size * outputSize.y / 1080))
         // Keep total light equal to the source: each particle's cell area over its sprite's
-        // integrated weight ((1 - r²)² over a disc integrates to πR²/3).
+        // integrated weight ((1 - r²)² over a disc integrates to πR²/3; a flat square is size²).
         let cellArea = rectPx.x * rectPx.y / Float(grid.count)
         let radius = u.pointSize / 2
-        let spriteArea = Float.pi * radius * radius / 3
+        let spriteArea = settings.shape == SpriteShapeSquare
+            ? u.pointSize * u.pointSize
+            : Float.pi * radius * radius / 3
         u.gain = min(16, max(0.05, cellArea / spriteArea))
         u.exposure = settings.exposure
         u.fill = settings.fill
@@ -146,6 +163,15 @@ final class ParticleSystem {
         u.paletteMapping = settings.mapping.rawValue
         u.opacity = settings.opacity
         u.alphaOutput = settings.alphaOutput ? 1 : 0
+        u.thresholdSoftness = settings.softness
+        u.spriteShape = settings.shape.rawValue
+        u.depthAmount = settings.depthAmount
+        u.depthNoise = settings.depthNoise
+        u.depthNoiseScale = settings.depthNoiseScale
+        u.depthNoiseSpeed = settings.depthNoiseSpeed
+        // Sprite size is pointSize at the fit distance and scales with 1 / view depth.
+        u.fitDistance = settings.camera.fitDistance
+        u.viewProjection = settings.camera.viewProjection(aspect: outputSize.x / max(outputSize.y, 1))
 
         memcpy(uniformBuffers[slot].contents(), &u, MemoryLayout<ParticleUniforms>.stride)
         return (uniformBuffers[slot], grid)
@@ -191,6 +217,7 @@ final class ParticleSystem {
         enc.setRenderPipelineState(drawPipeline)
         enc.setVertexBuffer(particles, offset: 0, index: Int(BufferIndexParticles.rawValue))
         enc.setVertexBuffer(uniformBuffers[slot], offset: 0, index: Int(BufferIndexParticleUniforms.rawValue))
+        enc.setFragmentBuffer(uniformBuffers[slot], offset: 0, index: Int(BufferIndexParticleUniforms.rawValue))
         enc.drawPrimitives(type: .point, vertexStart: 0, vertexCount: grid.count)
         enc.endEncoding()
     }

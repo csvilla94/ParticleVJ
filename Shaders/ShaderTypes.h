@@ -22,6 +22,7 @@ typedef struct {
     PVUInt hasVideo;         // 1 = draw the video texture instead of the test signal
     PVUInt frameIndex;
     PVUInt alphaOutput;      // 1 = write real alpha (letterbox transparent); 0 = opaque
+    PVUInt fillMode;         // 1 = source covers the frame (cropped); 0 = fit (letterboxed)
 } FrameUniforms;
 
 /// Maps the output texture into the preview drawable (aspect fit, in NDC).
@@ -32,8 +33,9 @@ typedef struct {
 
 /// One particle, 48 bytes. Lives only in a GPU-private buffer; the CPU never reads it.
 typedef struct {
-    vector_float4 posLife;   // xy position in output UV (y down), z unused, w = life / bind factor
-    vector_float4 velSeed;   // xy velocity in UV per second, w = random seed 0..1
+    vector_float4 posLife;   // xy position in output UV (y down), z depth (toward the camera, in
+                             // output heights), w = life / bind factor
+    vector_float4 velSeed;   // xyz velocity per second, w = random seed 0..1
     vector_float2 home;      // home position in output UV, on the stratified grid
 #ifdef __METAL_VERSION__
     half4 color;             // linear RGB from the source, a = visibility
@@ -69,8 +71,24 @@ typedef struct {
     PVUInt paletteMapping;     // PaletteMapping
     float opacity;             // 0..1 global fade of the particle image
     PVUInt alphaOutput;        // 1 = "light as alpha" (premultiplied); 0 = opaque
-    float _pad1[2];
+    float thresholdSoftness;   // width of the threshold fade
+    PVUInt spriteShape;        // SpriteShape
+    // 3D (M1.7). World space: the output frame is a plane 1 unit tall centered on the origin,
+    // x right, y up, z toward the camera; depth pushes particles off the plane.
+    matrix_float4x4 viewProjection;
+    float depthAmount;         // z = brightness × depthAmount (output heights)
+    float depthNoise;          // animated noise added to brightness before depth
+    float depthNoiseScale;     // noise frequency across the frame
+    float depthNoiseSpeed;     // noise drift through time
+    float fitDistance;         // camera distance at which the plane exactly fills the view
+    float _pad2[3];
 } ParticleUniforms;
+
+/// Sprite shapes.
+typedef enum {
+    SpriteShapeRound = 0,
+    SpriteShapeSquare = 1,
+} SpriteShape;
 
 /// What picks a particle's position along the palette gradient.
 typedef enum {

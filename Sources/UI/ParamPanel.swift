@@ -7,6 +7,8 @@ struct ParamPanel: View {
     /// Sections shown here; `video.*` parameters live in the source panel.
     private static let groups: [(id: String, title: String)] = [
         ("particles", "Particles"),
+        ("depth", "Depth (3D)"),
+        ("camera", "Camera"),
         ("color", "Color"),
         ("output", "Output"),
         ("test", "Test signal"),

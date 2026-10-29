@@ -43,7 +43,8 @@ fragment float4 sourceFragment(FullscreenOut in [[stage_in]],
     if (u.hasVideo != 0) {
         float2 outSize = float2(u.outputSize);
         float2 vidSize = float2(u.videoSize);
-        float scale = min(outSize.x / vidSize.x, outSize.y / vidSize.y);
+        float scale = u.fillMode != 0 ? max(outSize.x / vidSize.x, outSize.y / vidSize.y)
+                                      : min(outSize.x / vidSize.x, outSize.y / vidSize.y);
         float2 fitted = vidSize * scale;
         float2 vuv = (px - (outSize - fitted) * 0.5) / fitted;
         constexpr sampler s(filter::linear, address::clamp_to_edge);

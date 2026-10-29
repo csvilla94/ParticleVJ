@@ -131,7 +131,8 @@ final class Renderer {
         }
 
         let outputSize = SIMD2(Float(t.output.width), Float(t.output.height))
-        let homeRect = u.hasVideo != 0
+        // Fill crops the source to the frame, so homes cover the whole frame.
+        let homeRect = u.hasVideo != 0 && u.fillMode == 0
             ? HomeRect.aspectFit(source: SIMD2(Float(u.videoSize.x), Float(u.videoSize.y)), output: outputSize)
             : .full
         let (particleUniforms, grid) = particles.prepare(slot: slot, settings: particleSettings, homeRect: homeRect,

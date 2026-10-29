@@ -187,3 +187,25 @@ loaded their own clip (1080p H.264 23.98 fps) and changed settings at ~25 min, s
 **0 repeats, 0 skips, 30 of 30 wraps #1199 → #0**, 60.000 fps, worst frame 22.2 ms, memory
 928–937 MB.
 
+## M1.7 3D particles + parallax
+2026-10-28, M3 Max, Release build, machine quiet.
+
+### Parallax check (still image)
+A shaded sphere PNG on a transparent background, depth 0.3, waves off, captured over Syphon
+at camera angle −29° and +25° (`docs/screenshots/m1.7-parallax-still.png`). Between the two
+views the bright (near) centre moved **56 px** and the far rim **12 px** (at 384 px wide):
+near moving more than far, i.e. real depth, not a flat tilt. Transparent areas stay empty.
+
+### Benchmark with 3D on (`docs/benchmarks/m1.7-sweep-3d.csv`)
+Same uncapped sweep as M1.6, now with the 3D defaults (angle 25°, tilt 10°, depth 0.3, waves
+0.3). GPU ms per frame at 4K, flat (M1.6) → 3D (M1.7):
+
+| Sprite | 1M | 2M | 4M |
+|---|---|---|---|
+| 1 px | 1.26 → 1.26 | 2.06 → 2.09 | 3.98 → 4.10 |
+| 3 px | 1.74 → 1.67 | 3.10 → 3.03 | 5.84 → 5.87 |
+| 8 px | 3.85 → 3.50 | 7.84 → 6.73 | 14.83 → 13.67 ✗ |
+
+3D adds no measurable cost (perspective even shrinks far sprites). Only 4M × 8 px × 4K is over
+12 ms, as before.
+

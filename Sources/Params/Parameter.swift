@@ -27,6 +27,23 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case colorPalette = "color.palette"
     case colorMapping = "color.mapping"
     case colorPreservation = "color.preservation"
+    case particleSoftness = "particles.softness"
+    case particleShape = "particles.shape"
+    case depthAmount = "depth.amount"
+    case depthNoise = "depth.noise"
+    case depthNoiseScale = "depth.noiseScale"
+    case depthNoiseSpeed = "depth.noiseSpeed"
+    case cameraYaw = "camera.yaw"
+    case cameraPitch = "camera.pitch"
+    case cameraDistance = "camera.distance"
+    case cameraFOV = "camera.fov"
+    case outputFit = "output.fit"
+}
+
+/// Values of `output.fit`.
+enum OutputFit: Float {
+    case fit = 0    // whole source visible, letterboxed
+    case fill = 1   // source covers the frame, edges cropped
 }
 
 /// Values of `output.resolution`.
@@ -73,6 +90,7 @@ enum ParamUnit: String, Sendable {
     case fps = "fps"
     case percent = "%"
     case pixels = "px"
+    case degrees = "°"
 }
 
 struct ParamChoice: Sendable, Hashable {
@@ -175,6 +193,13 @@ extension Parameter {
                   modulatable: true),
         Parameter(.particleThreshold, name: "Threshold", range: 0...1, default: 0,
                   modulatable: true),
+        // Width of the threshold fade: low = hard mask, high = soft mask (reference 1).
+        Parameter(.particleSoftness, name: "Softness", range: 0...0.5, default: 0.08,
+                  modulatable: true),
+        Parameter(.particleShape, name: "Shape", range: 0...1, default: Float(SpriteShapeRound.rawValue),
+                  modulatable: false,
+                  kind: .choice([ParamChoice(value: Float(SpriteShapeRound.rawValue), label: "Round"),
+                                 ParamChoice(value: Float(SpriteShapeSquare.rawValue), label: "Square")])),
         Parameter(.particleBrightness, name: "Brightness", range: -1...1, default: 0,
                   modulatable: true),
         Parameter(.particleContrast, name: "Contrast", range: 0...3, default: 1,
@@ -199,5 +224,20 @@ extension Parameter {
         // With a palette chosen: 1 = the clip's own colors, 0 = fully palette-colored.
         Parameter(.colorPreservation, name: "Color preservation", range: 0...1, default: 0.25,
                   modulatable: true),
+        // 3D (M1.7, reference 1): Z = (brightness + noise waves) × amount, in frame heights.
+        Parameter(.depthAmount, name: "Depth", range: 0...1, default: 0.3, modulatable: true),
+        Parameter(.depthNoise, name: "Wave amount", range: 0...1, default: 0.3, modulatable: true),
+        Parameter(.depthNoiseScale, name: "Wave scale", range: 0.5...20, default: 3, modulatable: true),
+        Parameter(.depthNoiseSpeed, name: "Wave speed", range: 0...3, default: 0.3, modulatable: true),
+        // Camera: all modulatable so Phase 2 audio can drive them. Defaults are angled so the
+        // depth reads; yaw 0, pitch 0, distance 1 gives the flat, frame-filling view.
+        Parameter(.cameraYaw, name: "Angle", range: -90...90, default: 25, unit: .degrees, modulatable: true),
+        Parameter(.cameraPitch, name: "Tilt", range: -60...60, default: 10, unit: .degrees, modulatable: true),
+        Parameter(.cameraDistance, name: "Distance", range: 0.3...3, default: 1.1, modulatable: true),
+        Parameter(.cameraFOV, name: "Field of view", range: 15...100, default: 40, unit: .degrees,
+                  modulatable: true),
+        Parameter(.outputFit, name: "Fit", range: 0...1, default: OutputFit.fit.rawValue, modulatable: false,
+                  kind: .choice([ParamChoice(value: OutputFit.fit.rawValue, label: "Fit"),
+                                 ParamChoice(value: OutputFit.fill.rawValue, label: "Fill")])),
     ]
 }
