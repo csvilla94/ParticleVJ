@@ -64,6 +64,8 @@ final class ParticleSystem {
     private let simulatePipeline: MTLComputePipelineState
     private let drawPipeline: MTLRenderPipelineState
     private let paletteTexture: MTLTexture
+    /// Bound when there's no AI depth map so the shader never reads an unbound slot.
+    private let depthPlaceholder: MTLTexture
     private let paletteCount = HalloweenPalettes.all.count
 
     private var seededGrid: ParticleGrid?
@@ -91,6 +93,12 @@ final class ParticleSystem {
             return try device.makeComputePipelineState(function: fn)
         }
         paletteTexture = try PaletteTexture.make(device: device, palettes: HalloweenPalettes.all)
+        let phDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: 1, height: 1, mipmapped: false)
+        phDesc.usage = .shaderRead
+        phDesc.storageMode = .private
+        guard let ph = device.makeTexture(descriptor: phDesc) else { throw GPUError.creationFailed("depth placeholder") }
+        ph.label = "Depth placeholder"
+        depthPlaceholder = ph
         initPipeline = try kernel("initParticles")
         simulatePipeline = try kernel("simulateParticles")
 
@@ -116,7 +124,7 @@ final class ParticleSystem {
 
     /// Writes this frame's uniforms. Returns them so the tonemap pass can share the buffer.
     func prepare(slot: Int, settings: ParticleSettings, homeRect: HomeRect, outputSize: SIMD2<Float>,
-                 time: Float, dt: Float) -> (uniforms: MTLBuffer, grid: ParticleGrid) {
+                 time: Float, dt: Float, aiDepth: Bool = false) -> (uniforms: MTLBuffer, grid: ParticleGrid) {
         let rectPx = SIMD2(homeRect.width * outputSize.x, homeRect.height * outputSize.y)
         let grid = ParticleGrid(maxCount: min(settings.requestedCount, Self.maxParticles),
                                 aspect: Double(rectPx.x / max(rectPx.y, 1)))
@@ -169,6 +177,7 @@ final class ParticleSystem {
         u.depthNoise = settings.depthNoise
         u.depthNoiseScale = settings.depthNoiseScale
         u.depthNoiseSpeed = settings.depthNoiseSpeed
+        u.depthSource = aiDepth ? DepthSourceAI.rawValue : DepthSourceBrightness.rawValue
         // Sprite size is pointSize at the fit distance and scales with 1 / view depth.
         u.fitDistance = settings.camera.fitDistance
         u.viewProjection = settings.camera.viewProjection(aspect: outputSize.x / max(outputSize.y, 1))
@@ -179,7 +188,7 @@ final class ParticleSystem {
 
     /// Re-seeds (if the grid or area changed) and simulates. `source` must be an sRGB view.
     func encodeSimulation(into commandBuffer: MTLCommandBuffer, slot: Int, grid: ParticleGrid,
-                          homeRect: HomeRect, source: MTLTexture, perf: PerfMonitor) {
+                          homeRect: HomeRect, source: MTLTexture, depthMap: MTLTexture? = nil, perf: PerfMonitor) {
         let pass = MTLComputePassDescriptor()
         perf.attach(.simulate, slot: slot, to: pass)
         guard let enc = commandBuffer.makeComputeCommandEncoder(descriptor: pass) else { return }
@@ -199,6 +208,7 @@ final class ParticleSystem {
         enc.setComputePipelineState(simulatePipeline)
         enc.setTexture(source, index: Int(TextureIndexSource.rawValue))
         enc.setTexture(paletteTexture, index: Int(TextureIndexPalette.rawValue))
+        enc.setTexture(depthMap ?? depthPlaceholder, index: Int(TextureIndexDepth.rawValue))
         enc.dispatchThreads(threads, threadsPerThreadgroup: Self.groupSize(simulatePipeline))
         enc.endEncoding()
     }

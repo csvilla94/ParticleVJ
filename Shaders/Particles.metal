@@ -59,6 +59,7 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
                               constant ParticleUniforms &u [[buffer(BufferIndexParticleUniforms)]],
                               texture2d<float> source [[texture(TextureIndexSource)]],
                               texture2d<float> palettes [[texture(TextureIndexPalette)]],
+                              texture2d<float> depthMap [[texture(TextureIndexDepth)]],
                               uint id [[thread_position_in_grid]]) {
     if (id >= u.count) return;
     Particle p = particles[id];
@@ -92,10 +93,18 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
 
     // Depth (reference 1): brightness plus animated noise, scaled into Z. The noise drifts
     // through its third dimension over time, so depth pulses in waves across the picture.
+    // AI depth (M1.8) replaces brightness with the model's map (0 far .. 1 near), which
+    // covers homeRect.
     float aspectX = u.outputSize.x / u.outputSize.y;
     float n = valueNoise(float3(p.home.x * aspectX * u.depthNoiseScale, p.home.y * u.depthNoiseScale,
                                 u.time * u.depthNoiseSpeed));
-    float targetZ = (perceptual + u.depthNoise * n) * u.depthAmount;
+    float baseDepth = perceptual;
+    if (u.depthSource == DepthSourceAI) {
+        constexpr sampler depthSampler(filter::linear, address::clamp_to_edge);
+        float2 depthUV = (p.home - u.homeRect.xy) / u.homeRect.zw;
+        baseDepth = depthMap.sample(depthSampler, depthUV, level(0)).r;
+    }
+    float targetZ = (baseDepth + u.depthNoise * n) * u.depthAmount;
 
     // Damped spring toward the target (semi-implicit Euler), in 3D.
     float3 pos = p.posLife.xyz;

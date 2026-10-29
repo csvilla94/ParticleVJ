@@ -209,3 +209,35 @@ Same uncapped sweep as M1.6, now with the 3D defaults (angle 25°, tilt 10°, de
 3D adds no measurable cost (perspective even shrinks far sprites). Only 4M × 8 px × 4K is over
 12 ms, as before.
 
+
+## M1.8 AI depth
+
+Model: Depth Anything V2 Small, Core ML F16 (Apple), on the Neural Engine (`.cpuAndNeuralEngine`). Measured 2026-10-29 on the M3 Max, Release build, 4K output, 1M particles, 1080p30 H.264 clip (a moving pan/zoom over a still), no other apps running.
+
+### Live run, switching Brightness ↔ AI (`docs/benchmarks/m1.8-ai-depth-live.csv`)
+| | Brightness | AI |
+|---|---|---|
+| Render fps | 60.0 | 60.0 |
+| Worst frame interval | 18.6 ms | 18.9 ms |
+| Render-thread CPU | 0.15 ms | 0.29 ms (max 1.5) |
+| GPU work (timed passes) | 2.7 ms | 2.9 ms |
+| GPU "Depth" pass (capture + smoothing) | — | 0.06 ms |
+| Depth maps per second | — | 29–30 (matches the clip) |
+| Model time per map | — | 26.8 ms (first after switching: 28–29 ms) |
+| Memory footprint | 956 MB | 916–960 MB |
+
+- Toggling the mode six times in a row: no dropped frame, no change in frame interval.
+- Window minimized for 60 s with AI on: Syphon 60.0 fps, 30 depth maps/s.
+- Debug build ran the model at 38 ms (24 maps/s on the same clip); use Release numbers.
+
+### Model on its own (outside the app)
+| Compute units | Median per map | Load |
+|---|---|---|
+| Neural Engine + CPU (used) | 23.9 ms back to back, ~28 ms with gaps | 9.5 s first time (cached afterwards) |
+| CPU + GPU | 16.0 ms | 0.3 s |
+| All | 17.7 ms | 1.2 s |
+
+GPU would be faster, but takes GPU time from Resolume; the Neural Engine keeps the depth model off the GPU entirely.
+
+### Visual check
+`docs/screenshots/m1.8-owl-brightness-vs-ai.png`: the same photo, camera at 50°, Depth 0.5, no waves. Brightness (left) scatters the owl into a cloud; AI (right) holds it as a solid head with the beak forward and the background behind. `m1.8-owl-depth-map.png` is the model's map for that photo (white = near).

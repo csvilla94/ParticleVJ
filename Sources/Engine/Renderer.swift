@@ -23,6 +23,8 @@ final class Renderer {
     struct FrameResult {
         var passes: Set<GPUPass>
         var particleCount: Int
+        /// The particles used the AI depth map this frame.
+        var usedAIDepth = false
     }
 
     let gpu: GPUContext
@@ -39,6 +41,7 @@ final class Renderer {
     private let placeholderTexture: MTLTexture
     private let particles: ParticleSystem
     private let tonemap: TonemapPass
+    private let depth: DepthPass
 
     init(gpu: GPUContext, outputWidth: Int, outputHeight: Int, framesInFlight: Int) throws {
         self.gpu = gpu
@@ -49,6 +52,7 @@ final class Renderer {
         particles = try ParticleSystem(device: device, library: gpu.library, hdrFormat: Self.hdrPixelFormat,
                                        framesInFlight: framesInFlight)
         tonemap = try TonemapPass(device: device, library: gpu.library, outputFormat: Self.outputPixelFormat)
+        depth = try DepthPass(device: device, library: gpu.library)
 
         sourcePipeline = try Self.makePipeline(device: device, library: gpu.library, label: "Source",
                                                vertex: "fullscreenVertex", fragment: "sourceFragment")
@@ -110,7 +114,7 @@ final class Renderer {
     /// the two small uniform structs for this slot.
     func encodeFrame(into commandBuffer: MTLCommandBuffer, slot: Int, uniforms: FrameUniforms,
                      video: MTLTexture?, mode: OutputMode, particleSettings: ParticleSettings,
-                     dt: Float, perf: PerfMonitor) -> FrameResult {
+                     dt: Float, perf: PerfMonitor, depthRequest: DepthFrameRequest? = nil) -> FrameResult {
         var u = uniforms
         memcpy(uniformBuffers[slot].contents(), &u, MemoryLayout<FrameUniforms>.stride)
 
@@ -135,14 +139,22 @@ final class Renderer {
         let homeRect = u.hasVideo != 0 && u.fillMode == 0
             ? HomeRect.aspectFit(source: SIMD2(Float(u.videoSize.x), Float(u.videoSize.y)), output: outputSize)
             : .full
+        var passes: Set<GPUPass> = [.source, .mips, .simulate, .particles, .tonemap]
+        var depthMap: MTLTexture?
+        if let depthRequest, depthRequest.capture != nil || depthRequest.map != nil {
+            depthMap = depth.encode(into: commandBuffer, slot: slot, request: depthRequest, source: t.source,
+                                    homeRect: homeRect, perf: perf)
+            passes.insert(.depth)
+        }
         let (particleUniforms, grid) = particles.prepare(slot: slot, settings: particleSettings, homeRect: homeRect,
-                                                         outputSize: outputSize, time: u.time, dt: dt)
+                                                         outputSize: outputSize, time: u.time, dt: dt,
+                                                         aiDepth: depthMap != nil)
         particles.encodeSimulation(into: commandBuffer, slot: slot, grid: grid, homeRect: homeRect,
-                                   source: t.sourceLinear, perf: perf)
+                                   source: t.sourceLinear, depthMap: depthMap, perf: perf)
         particles.encodeDraw(into: commandBuffer, slot: slot, grid: grid, target: t.hdr, perf: perf)
         tonemap.encode(into: commandBuffer, slot: slot, hdr: t.hdr, output: t.output,
                        uniforms: particleUniforms, perf: perf)
-        return FrameResult(passes: [.source, .mips, .simulate, .particles, .tonemap], particleCount: grid.count)
+        return FrameResult(passes: passes, particleCount: grid.count, usedAIDepth: depthMap != nil)
     }
 
     /// Video (aspect-fit) or the test signal, plus the optional test pattern, into `target`.

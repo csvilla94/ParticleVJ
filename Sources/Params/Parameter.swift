@@ -38,6 +38,8 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case cameraDistance = "camera.distance"
     case cameraFOV = "camera.fov"
     case outputFit = "output.fit"
+    case depthSource = "depth.source"
+    case depthSmoothing = "depth.smoothing"
 }
 
 /// Values of `output.fit`.
@@ -91,6 +93,7 @@ enum ParamUnit: String, Sendable {
     case percent = "%"
     case pixels = "px"
     case degrees = "°"
+    case seconds = "s"
 }
 
 struct ParamChoice: Sendable, Hashable {
@@ -225,10 +228,18 @@ extension Parameter {
         Parameter(.colorPreservation, name: "Color preservation", range: 0...1, default: 0.25,
                   modulatable: true),
         // 3D (M1.7, reference 1): Z = (brightness + noise waves) × amount, in frame heights.
+        // AI (M1.8): a monocular depth model on the Neural Engine replaces brightness, so
+        // subjects and background separate by real distance. Smoothing eases between results.
+        Parameter(.depthSource, name: "Depth source", range: 0...1, default: Float(DepthSourceBrightness.rawValue),
+                  modulatable: false,
+                  kind: .choice([ParamChoice(value: Float(DepthSourceBrightness.rawValue), label: "Brightness"),
+                                 ParamChoice(value: Float(DepthSourceAI.rawValue), label: "AI")])),
         Parameter(.depthAmount, name: "Depth", range: 0...1, default: 0.3, modulatable: true),
         Parameter(.depthNoise, name: "Wave amount", range: 0...1, default: 0.3, modulatable: true),
         Parameter(.depthNoiseScale, name: "Wave scale", range: 0.5...20, default: 3, modulatable: true),
         Parameter(.depthNoiseSpeed, name: "Wave speed", range: 0...3, default: 0.3, modulatable: true),
+        Parameter(.depthSmoothing, name: "AI smoothing", range: 0...1, default: 0.15, unit: .seconds,
+                  modulatable: true),
         // Camera: all modulatable so Phase 2 audio can drive them. Defaults are angled so the
         // depth reads; yaw 0, pitch 0, distance 1 gives the flat, frame-filling view.
         Parameter(.cameraYaw, name: "Angle", range: -90...90, default: 25, unit: .degrees, modulatable: true),

@@ -81,8 +81,25 @@ typedef struct {
     float depthNoiseScale;     // noise frequency across the frame
     float depthNoiseSpeed;     // noise drift through time
     float fitDistance;         // camera distance at which the plane exactly fills the view
-    float _pad2[3];
+    PVUInt depthSource;        // DepthSource; AI only when a depth map is bound
+    float _pad2[2];
 } ParticleUniforms;
+
+/// Where particle depth comes from (M1.8).
+typedef enum {
+    DepthSourceBrightness = 0,
+    DepthSourceAI = 1,
+} DepthSource;
+
+/// AI depth passes (M1.8): copying the source into the model's input, and normalizing and
+/// smoothing the model's output into the map the particles sample.
+typedef struct {
+    vector_float4 homeRect;    // region of the source (output UV) the model sees
+    float sourceLod;           // mip level that averages one model-input pixel
+    float depthLow;            // raw model value mapped to 0 (far)
+    float depthHigh;           // raw model value mapped to 1 (near)
+    float blend;               // how far the smoothed map moves toward the newest one (0..1)
+} DepthUniforms;
 
 /// Sprite shapes.
 typedef enum {
@@ -108,6 +125,9 @@ typedef enum {
     TextureIndexSource = 0,
     TextureIndexVideo = 1,
     TextureIndexPalette = 2,
+    TextureIndexDepth = 3,       // depth map read by the particles / raw model output
+    TextureIndexDepthOut = 4,    // depth pass output (model input or smoothed map)
+    TextureIndexDepthPrevious = 5,
 } TextureIndex;
 
 #endif /* ShaderTypes_h */

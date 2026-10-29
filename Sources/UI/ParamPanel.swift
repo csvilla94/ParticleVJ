@@ -26,6 +26,9 @@ struct ParamPanel: View {
                     if group.id == "output" {
                         SyphonNameField()
                     }
+                    if group.id == "depth", registry.value(.depthSource) == Float(DepthSourceAI.rawValue) {
+                        AIDepthStatus()
+                    }
                 }
                 Button("Reset all") { registry.resetAll() }
             }
@@ -47,6 +50,7 @@ struct ParamPanel: View {
     private func isActive(_ id: ParamID) -> Bool {
         switch id {
         case .colorMapping, .colorPreservation: return registry.value(.colorPalette) >= 0.5
+        case .depthSmoothing: return registry.value(.depthSource) == Float(DepthSourceAI.rawValue)
         default: return true
         }
     }
@@ -90,6 +94,34 @@ private struct PaletteTile: View {
         .buttonStyle(.plain)
         .accessibilityLabel(option.label)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// What the AI depth model is doing, from the render loop's stats.
+private struct AIDepthStatus: View {
+    @EnvironmentObject private var state: AppState
+
+    var body: some View {
+        let s = state.stats
+        Group {
+            switch s.depthState {
+            case .none, .idle?, .loading?:
+                Text("Loading the depth model…").foregroundStyle(.secondary)
+            case .ready?:
+                Text(s.depthInUse
+                     ? String(format: "AI depth: %.0f maps/s, %.0f ms each (Neural Engine)",
+                              s.depthMapsPerSecond, s.depthLatencyMs)
+                     : "AI depth: waiting for the first result")
+                    .foregroundStyle(.secondary)
+            case .missing?:
+                Text("Depth model not installed. Run Tools/fetch-depth-model.sh, then rebuild. Using brightness meanwhile.")
+                    .foregroundStyle(.orange)
+            case .failed(let message)?:
+                Text("Depth model failed: \(message). Using brightness.").foregroundStyle(.orange)
+            }
+        }
+        .font(.caption)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

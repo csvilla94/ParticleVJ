@@ -27,6 +27,21 @@ struct FrameStats: Sendable {
     var videoHeight = 0
     /// Distinct decoded video frames shown per second (should match the clip's frame rate).
     var videoFPS: Double = 0
+    /// AI depth (nil when Depth source isn't AI): model state, results per second, average
+    /// model time, and whether the particles are using a result yet.
+    var depthState: DepthModelState?
+    var depthMapsPerSecond: Double = 0
+    var depthLatencyMs: Double = 0
+    var depthInUse = false
+}
+
+/// What the AI depth map was computed from. When it changes, results for the old source
+/// are no longer used and the smoothed map jumps to the first new one.
+private struct DepthSourceKey: Equatable {
+    var video: ObjectIdentifier?
+    var videoSize: SIMD2<UInt32>
+    var outputSize: SIMD2<UInt32>
+    var fillMode: UInt32
 }
 
 /// Where the preview should be presented. Set by the main thread; the render
@@ -46,6 +61,8 @@ final class RenderLoop {
     let perf: PerfMonitor
     let preview: PreviewPresenter
     let stats = TryLockBox(FrameStats())
+    /// Nil if its buffers couldn't be created; AI depth then reports as failed.
+    let depthEstimator: DepthEstimator?
 
     private let params: TryLockBox<ParamSnapshot>
     private let video: TryLockBox<(any VideoSource)?>
@@ -64,6 +81,7 @@ final class RenderLoop {
         self.video = video
         perf = PerfMonitor(device: renderer.gpu.device, framesInFlight: Self.framesInFlight)
         preview = PreviewPresenter(renderer: renderer, perf: perf)
+        depthEstimator = try? DepthEstimator(device: renderer.gpu.device)
     }
 
     func start() {
@@ -102,6 +120,19 @@ final class RenderLoop {
         var dropped = 0
         var particleCount = 0
         var resizeError: String?
+
+        // AI depth, render thread side. A "generation" counts changes to what the model
+        // should see (a new video frame, a new source); a new input is captured whenever the
+        // model is idle and the generation has moved on since the last capture.
+        var depthKey: DepthSourceKey?
+        var depthSourceID = 0
+        var depthGeneration = 0
+        var depthCapturedGeneration = -1
+        var depthMap: DepthMap?
+        var depthSmoothedSourceID = -1
+        var depthCounts = (maps: 0, latencyMs: 0.0)
+        var depthInUse = false
+        var depthWanted = false
 
         // One-second stats window, measured on this thread.
         var windowStart = FrameClock.now()
@@ -160,6 +191,7 @@ final class RenderLoop {
                 }
                 cmd.label = "Frame \(frameIndex)"
 
+                var isNewVideoFrame = false
                 // Pull the frame due when this output frame reaches the screen (about one
                 // frame from now). No new frame means we keep showing the last one.
                 if let videoSource {
@@ -168,14 +200,14 @@ final class RenderLoop {
                     // line up that jitter flipped between neighbouring video frames about once
                     // a second (1,505 skips + 1,632 repeats in 24.6 min of the M1.6 soak).
                     let displayTime = clock.scheduledFrameTime + 1.0 / targetFPS
-                    var isNew = false
+                    isNewVideoFrame = false
                     if let buffer = videoSource.newFrame(forHostTime: displayTime),
                        let frame = renderer.makeVideoFrame(buffer) {
                         videoFrame = frame
                         windowVideoFrames += 1
-                        isNew = true
+                        isNewVideoFrame = true
                     }
-                    if let videoDiag, let videoFrame { videoDiag.record(videoFrame.pixelBuffer, isNew: isNew) }
+                    if let videoDiag, let videoFrame { videoDiag.record(videoFrame.pixelBuffer, isNew: isNewVideoFrame) }
                 }
 
                 let output = renderer.outputTexture
@@ -196,9 +228,49 @@ final class RenderLoop {
                 // Simulation step: time since the previous frame, capped so a stall can't explode springs.
                 let simDt = Float(min(FrameClock.seconds(ticks: cpuStart - lastFrameTime), 1.0 / 20.0))
                 let mode = OutputMode(rawValue: snapshot[.outputMode]) ?? .particles
+
+                var depthRequest: DepthFrameRequest?
+                var depthCapture: (estimator: DepthEstimator, sourceID: Int)?
+                depthWanted = mode == .particles && snapshot[.depthSource] == Float(DepthSourceAI.rawValue)
+                if depthWanted, let estimator = depthEstimator {
+                    estimator.activate()
+                    let key = DepthSourceKey(video: videoSource.map { ObjectIdentifier($0) },
+                                             videoSize: u.videoSize, outputSize: u.outputSize, fillMode: u.fillMode)
+                    if key != depthKey {
+                        depthKey = key
+                        depthSourceID += 1
+                        depthGeneration += 1
+                    }
+                    // The test signal changes every frame; a video only on a new frame.
+                    if videoFrame == nil || isNewVideoFrame { depthGeneration += 1 }
+                    // Only results for the current source; until one arrives, keep the last.
+                    if let latest = estimator.latest.tryGet(), let latest, latest.sourceID == depthSourceID {
+                        depthMap = latest
+                    }
+                    var capture: MTLTexture?
+                    if depthGeneration != depthCapturedGeneration, estimator.tryClaimInput() {
+                        capture = estimator.inputTexture
+                        depthCapturedGeneration = depthGeneration
+                        depthCapture = (estimator, depthSourceID)
+                    }
+                    var blend: Float = 1
+                    if let depthMap, depthMap.sourceID == depthSmoothedSourceID {
+                        let tau = snapshot[.depthSmoothing]
+                        blend = tau > 0.001 ? 1 - exp(-simDt / tau) : 1
+                    }
+                    depthSmoothedSourceID = depthMap?.sourceID ?? -1
+                    depthRequest = DepthFrameRequest(map: depthMap, capture: capture, blend: blend)
+                } else {
+                    // Off: forget the source so turning AI back on starts from a fresh result.
+                    depthKey = nil
+                    depthMap = nil
+                    depthSmoothedSourceID = -1
+                }
+
                 let result = renderer.encodeFrame(into: cmd, slot: slot, uniforms: u, video: videoFrame?.texture,
                                                   mode: mode, particleSettings: ParticleSettings(snapshot),
-                                                  dt: simDt, perf: perf)
+                                                  dt: simDt, perf: perf, depthRequest: depthRequest)
+                depthInUse = result.usedAIDepth
                 particleCount = result.particleCount
                 syphon.publish(output, on: cmd)
 
@@ -206,9 +278,13 @@ final class RenderLoop {
                 let perf = self.perf
                 let semaphore = inFlight
                 let frameInUse = videoFrame
+                let depthInFrame = depthRequest?.map
                 cmd.addCompletedHandler { buffer in
                     // Keep the video texture (and its IOSurface) alive until the GPU is done.
                     withExtendedLifetime(frameInUse) {}
+                    withExtendedLifetime(depthInFrame) {}
+                    // The model's input is written; hand it over.
+                    if let depthCapture { depthCapture.estimator.inputWritten(sourceID: depthCapture.sourceID) }
                     perf.frameCompleted(buffer, slot: completedSlot, encoded: result.passes)
                     semaphore.signal()
                 }
@@ -245,6 +321,10 @@ final class RenderLoop {
                     }
                     s.gpu = gpu
                     s.videoFPS = videoSource == nil ? 0 : Double(windowVideoFrames) / seconds
+                    if let counts = depthEstimator?.takeCounts() { depthCounts = counts }
+                    s.depthMapsPerSecond = Double(depthCounts.maps) / seconds
+                    s.depthLatencyMs = depthCounts.latencyMs
+                    s.depthInUse = depthInUse
                     shown = s
                     statsLog?.record(s, particles: particleCount, width: output.width, height: output.height,
                                      dropped: dropped)
@@ -276,6 +356,14 @@ final class RenderLoop {
                     s.hasVideo = videoFrame != nil
                     s.videoWidth = videoFrame?.texture.width ?? 0
                     s.videoHeight = videoFrame?.texture.height ?? 0
+                    if !depthWanted {
+                        s.depthState = nil
+                    } else if let estimator = depthEstimator {
+                        s.depthState = estimator.state.tryGet() ?? shown.depthState ?? .loading
+                    } else {
+                        s.depthState = .failed("couldn't create the model's buffers")
+                    }
+                    s.depthInUse = depthInUse
                     stats.trySet(s)
                 }
 

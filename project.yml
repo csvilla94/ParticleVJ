@@ -176,6 +176,25 @@ targets:
     sources:
       - path: Sources
       - path: Shaders
+    # AI depth model (M1.8): compiled into the bundle if Tools/fetch-depth-model.sh has put it in
+    # Vendor/Models (it's not in git). Without it the app builds and reports the model missing.
+    postCompileScripts:
+      - name: Compile depth model
+        basedOnDependencyAnalysis: false
+        script: |
+          MODEL="$SRCROOT/Vendor/Models/DepthAnythingV2SmallF16.mlpackage"
+          DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          COMPILED="$DEST/DepthAnythingV2SmallF16.mlmodelc"
+          if [ ! -d "$MODEL" ]; then
+            rm -rf "$COMPILED"
+            echo "Depth model not found; run Tools/fetch-depth-model.sh to enable AI depth."
+            exit 0
+          fi
+          if [ -f "$COMPILED/coremldata.bin" ] && [ -z "$(find "$MODEL" -newer "$COMPILED/coremldata.bin" -print -quit)" ]; then
+            exit 0
+          fi
+          mkdir -p "$DEST"
+          xcrun coremlcompiler compile "$MODEL" "$DEST"
     dependencies:
       - target: Syphon
         embed: true
@@ -200,6 +219,8 @@ targets:
         ENABLE_HARDENED_RUNTIME: NO
         LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/../Frameworks
         GCC_TREAT_WARNINGS_AS_ERRORS: NO
+        # The depth-model script reads Vendor/Models, a folder (not a declared file list).
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
 
   ParticleVJTests:
     type: bundle.unit-test

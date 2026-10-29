@@ -31,6 +31,7 @@ final class AppState: ObservableObject {
         let registry = ParameterRegistry()
         self.registry = registry
         videoPlayer = VideoPlayer(registry: registry)
+        Self.applyLaunchSettings(to: registry)
         do {
             let gpu = try GPUContext()
             let renderer = try Renderer(gpu: gpu, outputWidth: Self.outputWidth, outputHeight: Self.outputHeight,
@@ -67,6 +68,20 @@ final class AppState: ObservableObject {
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.shutdown() }
+        }
+    }
+
+    /// `--set depth.source=1 --set camera.yaw=0 …`: start with these parameter values
+    /// (for scripted tests). They go through the registry like any control.
+    private static func applyLaunchSettings(to registry: ParameterRegistry) {
+        let args = CommandLine.arguments
+        for (i, arg) in args.enumerated() where arg == "--set" && i + 1 < args.count {
+            let parts = args[i + 1].split(separator: "=", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let id = ParamID(rawValue: parts[0]), let value = Float(parts[1]) else {
+                FileHandle.standardError.write(Data("Ignoring --set \(args[i + 1])\n".utf8))
+                continue
+            }
+            registry.set(id, value)
         }
     }
 

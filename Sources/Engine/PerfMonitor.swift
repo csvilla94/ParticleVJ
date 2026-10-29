@@ -5,6 +5,7 @@ import Metal
 enum GPUPass: Int, CaseIterable, Sendable {
     case source
     case mips
+    case depth
     case simulate
     case particles
     case tonemap
@@ -14,6 +15,7 @@ enum GPUPass: Int, CaseIterable, Sendable {
         switch self {
         case .source: return "Source"
         case .mips: return "Mips"
+        case .depth: return "Depth"
         case .simulate: return "Sim"
         case .particles: return "Draw"
         case .tonemap: return "Tonemap"

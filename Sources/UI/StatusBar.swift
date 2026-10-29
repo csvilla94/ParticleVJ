@@ -19,6 +19,12 @@ struct StatusBar: View {
                 if stats.hasVideo {
                     item("Video", String(format: "%d×%d · %.1f fps", stats.videoWidth, stats.videoHeight, stats.videoFPS))
                 }
+                if let depth = stats.depthState {
+                    item("AI depth", depth == .ready
+                         ? String(format: "%.0f/s · %.0f ms", stats.depthMapsPerSecond, stats.depthLatencyMs)
+                         : Self.label(depth),
+                         warn: depth != .ready && depth != .loading)
+                }
                 if stats.droppedFrames > 0 {
                     item("Dropped", "\(stats.droppedFrames)", warn: true)
                 }
@@ -53,6 +59,15 @@ struct StatusBar: View {
         return stats.syphonHasClients
             ? "Syphon “\(stats.syphonName)”: publishing \(size) · client connected"
             : "Syphon “\(stats.syphonName)”: \(size) · no clients"
+    }
+
+    private static func label(_ state: DepthModelState) -> String {
+        switch state {
+        case .idle, .loading: return "loading"
+        case .ready: return "ready"
+        case .missing: return "model not installed"
+        case .failed: return "failed"
+        }
     }
 
     /// "60", "30", "27.5": whole rates without a decimal.
