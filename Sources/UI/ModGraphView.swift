@@ -6,9 +6,9 @@ import SwiftUI
 /// to edit). It edits the same routes as the Modulation list.
 struct ModGraphView: View {
     static let windowID = "modgraph"
-    @EnvironmentObject private var live: LiveStats
-
-    var body: some View { ModGraphContent(stats: live.stats) }
+    // The window doesn't follow the live stats itself; only its live parts do (cables, meters,
+    // scopes, parameter values), so it isn't rebuilt 30× a second.
+    var body: some View { ModGraphContent() }
 
     /// Cable / port color: the band's, or one per LFO.
     static func color(_ source: ModSource) -> Color {
@@ -27,7 +27,6 @@ struct ModGraphView: View {
 
 /// The graph itself, given the live stats (separate so it can be rendered in tests).
 struct ModGraphContent: View {
-    let stats: FrameStats
     /// False lays the graph out without a scroll view (offscreen rendering in tests can't draw one).
     var scrolls = true
     @EnvironmentObject private var modMatrix: ModMatrix
@@ -157,16 +156,6 @@ struct ModGraphContent: View {
         return CGPoint(x: o.x + Layout.sourceWidth, y: o.y + Layout.lfoHeight / 2)
     }
 
-    /// LFO routes into a parameter, as its scope draws them.
-    private func lfoTraces(_ id: ParamID) -> [LFOTrace] {
-        modMatrix.routes(targeting: id).compactMap { route in
-            guard let i = route.source.lfoIndex else { return nil }
-            return LFOTrace(shape: LFOShape(rawValue: registry.value(LFOBank.shapeID(i))) ?? .sine,
-                            position: stats.lfoCyclePositions[i], value: stats.lfos[i],
-                            color: Self.color(route.source), flipped: route.depth < 0, enabled: route.enabled)
-        }
-    }
-
     /// Taller when LFOs feed it (room for their scope).
     private func paramHeight(_ id: ParamID) -> CGFloat {
         modMatrix.routes(targeting: id).contains { $0.source.isBipolar }
@@ -218,8 +207,6 @@ struct ModGraphContent: View {
     // MARK: Graph
 
     private func graph(width: CGFloat) -> some View {
-        let bands = stats.bands
-        let inputs = ModInputs(bands: bands, lfos: stats.lfos)
         // Pills sit toward the parameter end, where cables have separated (in the middle they
         // all cross). Cables into the same parameter stagger their pills along the cable.
         var seen: [ParamID: Int] = [:]
@@ -232,17 +219,13 @@ struct ModGraphContent: View {
         }
 
         return ZStack(alignment: .topLeading) {
+            CableLayer(cables: modMatrix.routes.compactMap { route in
+                inputPort(route.target, width: width).map { CableLayer.Cable(route: route, from: outputPort(route.source), to: $0) }
+            }, selected: selected)
+            .contentShape(Rectangle())
+            .onTapGesture { selected = nil }
+
             Canvas { context, _ in
-                for route in modMatrix.routes {
-                    guard let end = inputPort(route.target, width: width) else { continue }
-                    let signal = CGFloat(route.enabled ? abs(route.source.value(inputs)) : 0)
-                    let color = Self.color(route.source)
-                    let path = Self.cable(from: outputPort(route.source), to: end)
-                    let selectedRoute = route.id == selected
-                    context.stroke(path, with: .color(color.opacity(route.enabled ? 0.35 + 0.65 * signal : 0.25)),
-                                   style: StrokeStyle(lineWidth: (selectedRoute ? 3 : 1.5) + 4 * signal, lineCap: .round,
-                                                      dash: route.enabled ? [] : [5, 5]))
-                }
                 if let dragging {
                     let end = hoverTarget.flatMap { inputPort($0, width: width) } ?? dragging.point
                     context.stroke(Self.cable(from: outputPort(dragging.source), to: end),
@@ -250,11 +233,10 @@ struct ModGraphContent: View {
                                    style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [6, 4]))
                 }
             }
-            .contentShape(Rectangle())
-            .onTapGesture { selected = nil }
+            .allowsHitTesting(false)
 
             ForEach(AudioBand.allCases, id: \.rawValue) { band in
-                SourceNode(band: band, bands: bands, width: Layout.sourceWidth, height: Layout.sourceHeight)
+                LiveSourceNode(band: band, width: Layout.sourceWidth, height: Layout.sourceHeight)
                     .offset(x: sourceOrigin(band).x, y: sourceOrigin(band).y)
                 ForEach([ModSource.level(band), ModSource.hits(band)], id: \.self) { source in
                     sourcePort(source, width: width)
@@ -263,8 +245,7 @@ struct ModGraphContent: View {
 
             ForEach(0..<LFOBank.count, id: \.self) { i in
                 let source = ModSource.lfoSources[i]
-                LFONode(index: i, value: stats.lfos[i], position: stats.lfoCyclePositions[i],
-                        shape: LFOShape(rawValue: registry.value(LFOBank.shapeID(i))) ?? .sine,
+                LiveLFONode(index: i, shape: LFOShape(rawValue: registry.value(LFOBank.shapeID(i))) ?? .sine,
                         rate: registry.value(LFOBank.rateID(i)), color: Self.color(source),
                         width: Layout.sourceWidth, height: Layout.lfoHeight)
                     .offset(x: lfoOrigin(i).x, y: lfoOrigin(i).y)
@@ -272,9 +253,8 @@ struct ModGraphContent: View {
             }
 
             ForEach(Array(parameterNodes.enumerated()), id: \.element) { i, id in
-                ParamNode(param: ParameterRegistry.definition(id), live: liveValue(id),
-                          base: registry.value(id), highlighted: hoverTarget == id,
-                          traces: lfoTraces(id), width: Layout.paramWidth, height: paramHeight(id)) {
+                LiveParamNode(param: ParameterRegistry.definition(id), highlighted: hoverTarget == id,
+                              width: Layout.paramWidth, height: paramHeight(id)) {
                     modMatrix.routes(targeting: id).forEach { modMatrix.remove($0.id) }
                     extraParametersRaw = extraParameters.filter { $0 != id }.map(\.rawValue).joined(separator: ",")
                 }
@@ -340,11 +320,88 @@ struct ModGraphContent: View {
             .frame(width: Layout.port, height: Layout.port)
             .contentShape(Circle().inset(by: -6))
     }
+}
 
-    private func liveValue(_ id: ParamID) -> Float {
-        let i = ParameterRegistry.index(of: id)
-        let offset = stats.modulation.indices.contains(i) ? stats.modulation[i] : 0
-        return ParameterRegistry.definition(id).sanitize(registry.value(id) + offset)
+/// The cables, drawn in one Canvas that follows the live stats: thicker and brighter with each
+/// route's signal.
+private struct CableLayer: View {
+    struct Cable {
+        let route: ModRoute
+        let from: CGPoint
+        let to: CGPoint
+    }
+
+    let cables: [Cable]
+    let selected: UUID?
+    @EnvironmentObject private var live: LiveStats
+
+    var body: some View {
+        let inputs = ModInputs(bands: live.stats.bands, lfos: live.stats.lfos)
+        Canvas { context, _ in
+            for cable in cables {
+                let route = cable.route
+                let signal = CGFloat(route.enabled ? abs(route.source.value(inputs)) : 0)
+                let color = ModGraphView.color(route.source)
+                var path = Path()
+                path.move(to: cable.from)
+                let dx = max(abs(cable.to.x - cable.from.x) * 0.5, 40)
+                path.addCurve(to: cable.to, control1: CGPoint(x: cable.from.x + dx, y: cable.from.y),
+                              control2: CGPoint(x: cable.to.x - dx, y: cable.to.y))
+                context.stroke(path, with: .color(color.opacity(route.enabled ? 0.35 + 0.65 * signal : 0.25)),
+                               style: StrokeStyle(lineWidth: (route.id == selected ? 3 : 1.5) + 4 * signal,
+                                                  lineCap: .round, dash: route.enabled ? [] : [5, 5]))
+            }
+        }
+    }
+}
+
+private struct LiveSourceNode: View {
+    let band: AudioBand
+    let width: CGFloat
+    let height: CGFloat
+    @EnvironmentObject private var live: LiveStats
+
+    var body: some View { SourceNode(band: band, bands: live.stats.bands, width: width, height: height) }
+}
+
+private struct LiveLFONode: View {
+    let index: Int
+    let shape: LFOShape
+    let rate: Float
+    let color: Color
+    let width: CGFloat
+    let height: CGFloat
+    @EnvironmentObject private var live: LiveStats
+
+    var body: some View {
+        LFONode(index: index, value: live.stats.lfos[index], position: live.stats.lfoCyclePositions[index],
+                shape: shape, rate: rate, color: color, width: width, height: height)
+    }
+}
+
+/// A parameter node with its live value and the scopes of LFOs feeding it.
+private struct LiveParamNode: View {
+    let param: Parameter
+    let highlighted: Bool
+    let width: CGFloat
+    let height: CGFloat
+    let remove: () -> Void
+    @EnvironmentObject private var live: LiveStats
+    @EnvironmentObject private var registry: ParameterRegistry
+    @EnvironmentObject private var modMatrix: ModMatrix
+
+    var body: some View {
+        let i = ParameterRegistry.index(of: param.id)
+        let offset = live.stats.modulation.indices.contains(i) ? live.stats.modulation[i] : 0
+        let base = registry.value(param.id)
+        let traces: [LFOTrace] = modMatrix.routes(targeting: param.id).compactMap { route in
+            guard let l = route.source.lfoIndex else { return nil }
+            return LFOTrace(shape: LFOShape(rawValue: registry.value(LFOBank.shapeID(l))) ?? .sine,
+                            position: live.stats.lfoCyclePositions[l], value: live.stats.lfos[l],
+                            color: ModGraphView.color(route.source), flipped: route.depth < 0, enabled: route.enabled)
+        }
+        ParamNode(param: param, live: param.sanitize(base + offset), base: base, highlighted: highlighted,
+                  traces: traces, width: width, height: height, remove: remove)
     }
 }
 

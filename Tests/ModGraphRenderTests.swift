@@ -28,7 +28,10 @@ final class ModGraphRenderTests: XCTestCase {
         stats.lfos = SIMD4(0.7, -0.4, 0.95, 0)
         stats.lfoCyclePositions = SIMD4(0.12, 0.6, 0.3, 0.8)
 
-        let view = ModGraphContent(stats: stats, scrolls: false)
+        let live = LiveStats()
+        live.stats = stats
+        let view = ModGraphContent(scrolls: false)
+            .environmentObject(live)
             .environmentObject(matrix)
             .environmentObject(ParameterRegistry())
             .frame(width: 1000, height: 760)

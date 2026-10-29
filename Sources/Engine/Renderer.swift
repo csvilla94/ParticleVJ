@@ -42,6 +42,10 @@ final class Renderer {
     private let particles: ParticleSystem
     private let tonemap: TonemapPass
     private let depth: DepthPass
+    /// What the source texture (and its mips) currently hold, so an unchanged picture isn't
+    /// redrawn: a 30 fps clip at 60 fps output repeats every other frame, a still never changes.
+    /// The video texture is held strongly so identity can't be confused with a reused address.
+    private var sourceState: (video: MTLTexture, target: MTLTexture, fill: UInt32, pattern: UInt32)?
 
     init(gpu: GPUContext, outputWidth: Int, outputHeight: Int, framesInFlight: Int) throws {
         self.gpu = gpu
@@ -120,18 +124,29 @@ final class Renderer {
 
         let t = targets
         guard mode == .particles else {
+            sourceState = nil   // Video mode doesn't keep the source texture up to date
             encodeSource(into: commandBuffer, slot: slot, target: t.output, video: video, perf: perf)
             return FrameResult(passes: [.source], particleCount: 0)
         }
 
-        encodeSource(into: commandBuffer, slot: slot, target: t.source, video: video, perf: perf)
+        // The test signal animates every frame; a video only changes on a new frame, or when
+        // the fit, test pattern or output size changes.
+        var passes: Set<GPUPass> = [.simulate, .particles, .tonemap]
+        let unchanged = video != nil && sourceState.map {
+            $0.video === video && $0.target === t.source && $0.fill == u.fillMode && $0.pattern == u.testPattern
+        } ?? false
+        if !unchanged {
+            encodeSource(into: commandBuffer, slot: slot, target: t.source, video: video, perf: perf)
 
-        let mipPass = MTLBlitPassDescriptor()
-        perf.attach(.mips, slot: slot, to: mipPass)
-        if let blit = commandBuffer.makeBlitCommandEncoder(descriptor: mipPass) {
-            blit.label = "Source mips"
-            blit.generateMipmaps(for: t.sourceLinear)
-            blit.endEncoding()
+            let mipPass = MTLBlitPassDescriptor()
+            perf.attach(.mips, slot: slot, to: mipPass)
+            if let blit = commandBuffer.makeBlitCommandEncoder(descriptor: mipPass) {
+                blit.label = "Source mips"
+                blit.generateMipmaps(for: t.sourceLinear)
+                blit.endEncoding()
+            }
+            passes.formUnion([.source, .mips])
+            sourceState = video.map { ($0, t.source, u.fillMode, u.testPattern) }
         }
 
         let outputSize = SIMD2(Float(t.output.width), Float(t.output.height))
@@ -139,7 +154,6 @@ final class Renderer {
         let homeRect = u.hasVideo != 0 && u.fillMode == 0
             ? HomeRect.aspectFit(source: SIMD2(Float(u.videoSize.x), Float(u.videoSize.y)), output: outputSize)
             : .full
-        var passes: Set<GPUPass> = [.source, .mips, .simulate, .particles, .tonemap]
         var depthMap: MTLTexture?
         if let depthRequest, depthRequest.capture != nil || depthRequest.map != nil {
             depthMap = depth.encode(into: commandBuffer, slot: slot, request: depthRequest, source: t.source,

@@ -257,3 +257,18 @@ Quick 4K sweep (`--benchmark-quick`, 3 px sprites, uncapped) with the cloud off 
 - A first version used a full 3D curl field. Its depth component pushed particles toward and away from the camera, clumping them on screen, and drawing cost about 2.5× (1.5 → 3.8 ms at 1M). The shipped field is a 2D curl in the picture plane (divergence-free on screen, so no clumping) plus gentle depth noise: about 1.4×.
 - With the cloud on but Turbulence 0, cost matches the cloud off.
 - **1M at 4K stays within the 12 ms budget with the cloud on**, even sharing the GPU. 2M with the cloud on is at the limit.
+
+## Optimization pass (2026-10-29, owner request)
+
+All measured with the owner's own ParticleVJ running at 4K 60 on the same GPU, so drawing time varies ±0.5 ms between runs. Changes are judged by what they skip, or by alternating old and new builds.
+
+- **Source copy + mipmaps skipped when the picture is unchanged** (`Renderer.sourceState`): a repeated video frame, a still image, same fit / test pattern / output size. A 30 fps clip at 60 fps output now runs them 30×/s instead of 60×. A still runs them once. Measured, alternating builds, 4K, 1M particles:
+  - still image: source + mips **≈0.4 ms → 0** per frame;
+  - 30 fps clip: about half the source + mips work.
+
+  `RendererTests` checks which frames skip. The test signal still redraws every frame (it animates).
+- **GPU work accounting:** total work is now the average per output frame (Σ pass time ÷ frames). It used to sum per-pass averages, which counted a pass that ran on half the frames (source, mips, AI depth captures) in full. Status bar "GPU" and the CSV's `gpu_work_ms` use the new figure.
+- **Modulation Graph window:** it no longer rebuilds 30× a second. Only its cable layer, band meters, LFO scopes and parameter values follow the live stats (the same fix as the laggy sliders).
+- **Tried and rejected:** discarding the transparent corners of round sprites. Alternating benchmark runs were no faster and slightly slower (1M: 1.52 / 1.73 ms without vs 1.65 / 1.97 ms with). On Apple GPUs a discard costs about as much as the blend it saves.
+- **Stats log** gained per-pass columns (`source_ms … preview_ms`).
+- Remaining cost is dominated by **drawing** (~3 ms at 4K / 1M / 2.5 px): fragment blending into the HDR target, which scales with particle count × sprite area. Lower Count or Size, or 1440p output, are the levers; that's by design.

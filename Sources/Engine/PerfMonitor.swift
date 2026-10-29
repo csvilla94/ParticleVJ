@@ -71,7 +71,12 @@ struct GPUWindow: Sendable {
             t.passMs[i] = passMsSum[i] / Double(passCount[i])
         }
         let previewPass = t.passMs[GPUPass.preview.rawValue]
-        t.workMs = t.passMs.reduce(0, +)
+        // Work per output frame: passes that don't run every frame (source and mips when the
+        // picture is unchanged, AI depth captures) count by how often they ran, not in full.
+        let perFrame = frames > 0
+            ? passMsSum.indices.filter { $0 != GPUPass.preview.rawValue }.reduce(0) { $0 + passMsSum[$1] } / Double(frames)
+            : 0
+        t.workMs = perFrame + previewPass
         t.workMaxMs = framePassMax + previewPass
         return t
     }

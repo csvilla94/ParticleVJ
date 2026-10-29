@@ -20,14 +20,15 @@ final class StatsLog {
         write("t_s,fps,frame_max_ms,gpu_work_ms,gpu_work_max_ms,gpu_span_ms,cpu_ms,cpu_max_ms,"
               + "video_fps,dropped,particles,width,height,footprint_mb,depth_pass_ms,depth_maps_s,depth_model_ms,"
               + "depth_in_use,audio_rms_db,audio_peak_db,"
-              + "low_level,mid_level,high_level,low_db,mid_db,high_db,low_hits_s,mid_hits_s,high_hits_s\n")
+              + "low_level,mid_level,high_level,low_db,mid_db,high_db,low_hits_s,mid_hits_s,high_hits_s,"
+              + "source_ms,mips_ms,sim_ms,draw_ms,tonemap_ms,preview_ms\n")
     }
 
     /// Render thread: called once per stats window. Never blocks.
     func record(_ s: FrameStats, particles: Int, width: Int, height: Int, dropped: Int) {
         queue.async { [self] in
             let t = Date().timeIntervalSince(start)
-            write(String(format: "%.1f,%.2f,%.2f,%.3f,%.3f,%.2f,%.3f,%.3f,%.2f,%d,%d,%d,%d,%.1f,%.3f,%.1f,%.2f,%d,%.1f,%.1f,%.3f,%.3f,%.3f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f\n",
+            write(String(format: "%.1f,%.2f,%.2f,%.3f,%.3f,%.2f,%.3f,%.3f,%.2f,%d,%d,%d,%d,%.1f,%.3f,%.1f,%.2f,%d,%.1f,%.1f,%.3f,%.3f,%.3f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f",
                          t, s.fps, s.frameMaxMs, s.gpu.workMs, s.gpu.workMaxMs, s.gpu.spanMs,
                          s.cpuMs, s.cpuMaxMs, s.videoFPS, dropped, particles, width, height,
                          Self.footprintMB(), s.gpu.passMs[GPUPass.depth.rawValue], s.depthMapsPerSecond,
@@ -35,7 +36,11 @@ final class StatsLog {
                          AudioLevels.decibels(s.audio.rms), AudioLevels.decibels(s.audio.peak),
                          s.bands.level.x, s.bands.level.y, s.bands.level.z,
                          s.bands.decibels.x, s.bands.decibels.y, s.bands.decibels.z,
-                         s.bandHitsPerSecond.x, s.bandHitsPerSecond.y, s.bandHitsPerSecond.z))
+                         s.bandHitsPerSecond.x, s.bandHitsPerSecond.y, s.bandHitsPerSecond.z)
+                  + String(format: ",%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n",
+                           s.gpu.passMs[GPUPass.source.rawValue], s.gpu.passMs[GPUPass.mips.rawValue],
+                           s.gpu.passMs[GPUPass.simulate.rawValue], s.gpu.passMs[GPUPass.particles.rawValue],
+                           s.gpu.passMs[GPUPass.tonemap.rawValue], s.gpu.passMs[GPUPass.preview.rawValue]))
         }
     }
 
