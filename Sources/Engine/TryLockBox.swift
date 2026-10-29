@@ -19,4 +19,12 @@ final class TryLockBox<Value>: @unchecked Sendable {
     func tryGet() -> Value? { lock.withLockIfAvailable { $0 } }
     @discardableResult
     func trySet(_ value: Value) -> Bool { lock.withLockIfAvailable { $0 = value } != nil }
+    /// Swaps in `value` and returns the old one, or nil (no change) if the lock is held.
+    func tryExchange(_ value: Value) -> Value? {
+        lock.withLockIfAvailable { current in
+            let old = current
+            current = value
+            return old
+        }
+    }
 }

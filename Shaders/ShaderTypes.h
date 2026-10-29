@@ -21,6 +21,7 @@ typedef struct {
     PVUInt testPattern;      // 1 = draw orientation / gamma overlay
     PVUInt hasVideo;         // 1 = draw the video texture instead of the test signal
     PVUInt frameIndex;
+    PVUInt alphaOutput;      // 1 = write real alpha (letterbox transparent); 0 = opaque
 } FrameUniforms;
 
 /// Maps the output texture into the preview drawable (aspect fit, in NDC).
@@ -67,7 +68,8 @@ typedef struct {
     float paletteV;            // row of the palette texture to use (texture v coordinate)
     PVUInt paletteMapping;     // PaletteMapping
     float opacity;             // 0..1 global fade of the particle image
-    float _pad1[3];
+    PVUInt alphaOutput;        // 1 = "light as alpha" (premultiplied); 0 = opaque
+    float _pad1[2];
 } ParticleUniforms;
 
 /// What picks a particle's position along the palette gradient.

@@ -18,6 +18,8 @@ final class PreviewPresenter {
     private let inFlight = DispatchSemaphore(value: RenderLoop.framesInFlight)
     private let running = TryLockBox(false)
     private let lastPresented = TryLockBox(UInt64(0))
+    /// The most recently committed output texture (it changes when the resolution does).
+    private let latestFrame = TryLockBox<MTLTexture?>(nil)
     private var thread: Thread?
 
     init(renderer: Renderer, perf: PerfMonitor) {
@@ -41,8 +43,12 @@ final class PreviewPresenter {
         thread = nil
     }
 
-    /// Called by the render thread after committing a frame. Never blocks.
-    func notifyFrameCommitted() { frameReady.signal() }
+    /// Called by the render thread after committing a frame. Never blocks: if the preview
+    /// thread holds the lock, it keeps showing the previous texture this once.
+    func notifyFrameCommitted(_ output: MTLTexture) {
+        latestFrame.trySet(output)
+        frameReady.signal()
+    }
 
     /// True if a preview frame was presented in the last quarter second. Non-blocking.
     /// The preview thread can stamp `lastPresented` after the caller read `now`, so a
@@ -62,7 +68,7 @@ final class PreviewPresenter {
 
             autoreleasepool {
                 let target = self.target.get()
-                guard target.visible, let layer = target.layer else { return }
+                guard target.visible, let layer = target.layer, let source = latestFrame.get() else { return }
                 guard inFlight.wait(timeout: .now() + .milliseconds(100)) == .success else { return }
                 guard let drawable = layer.nextDrawable(),
                       let cmd = renderer.gpu.queue.makeCommandBuffer() else {
@@ -72,7 +78,7 @@ final class PreviewPresenter {
                 cmd.label = "Preview"
                 // Same queue as the render thread, so this reads the most recently
                 // committed output frame; Metal orders it against the next frame's writes.
-                renderer.encodePreview(into: cmd, drawable: drawable, slot: slot, perf: perf)
+                renderer.encodePreview(into: cmd, drawable: drawable, source: source, slot: slot, perf: perf)
                 cmd.present(drawable)
                 let completedSlot = slot
                 let perf = self.perf

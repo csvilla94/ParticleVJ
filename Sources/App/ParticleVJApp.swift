@@ -22,6 +22,19 @@ struct ParticleVJApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let state = AppState()
+    private var keyMonitor: Any?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Space = play/pause, except while typing in a text field (e.g. the Syphon name).
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self,
+                  event.keyCode == 49,   // space
+                  event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
+                  !(event.window?.firstResponder is NSText) else { return event }
+            self.state.videoPlayer.togglePlay()
+            return nil
+        }
+    }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let url = urls.first(where: \.isFileURL) else { return }

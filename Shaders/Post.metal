@@ -48,7 +48,8 @@ fragment float4 sourceFragment(FullscreenOut in [[stage_in]],
         float2 vuv = (px - (outSize - fitted) * 0.5) / fitted;
         constexpr sampler s(filter::linear, address::clamp_to_edge);
         bool inside = all(vuv >= 0.0) && all(vuv <= 1.0);
-        out = inside ? float4(video.sample(s, vuv).rgb, 1.0) : float4(0.0, 0.0, 0.0, 1.0);
+        float barAlpha = u.alphaOutput != 0 ? 0.0 : 1.0;
+        out = inside ? float4(video.sample(s, vuv).rgb, 1.0) : float4(0.0, 0.0, 0.0, barAlpha);
     } else {
         float hue = fract(t * u.hueSpeed + uv.x * 0.25 + 0.1 * sin(uv.y * 6.2831 + t));
         float3 lin = hsv2rgb(float3(hue, 0.85, 1.0)) * u.brightness;
@@ -113,7 +114,12 @@ fragment float4 tonemapFragment(FullscreenOut in [[stage_in]],
     // only real gaps fade (the normalized color itself is valid wherever any weight landed).
     float coverage = saturate(acc.a * u.gain * 8.0);
     float3 normalized = saturate(acc.rgb / max(acc.a, 1e-4) * coverage * u.exposure);
-    return float4(linearToSRGB(mix(additive, normalized, u.fill) * u.opacity), 1.0);
+    float3 encoded = linearToSRGB(mix(additive, normalized, u.fill) * u.opacity);
+    // Alpha output is "light as alpha": the brightest channel of the encoded color. Black
+    // and empty areas (including particles faded by Threshold or Opacity) are transparent,
+    // and rgb ≤ alpha, so the frame is valid premultiplied alpha as written.
+    float alpha = u.alphaOutput != 0 ? max3(encoded.r, encoded.g, encoded.b) : 1.0;
+    return float4(encoded, alpha);
 }
 
 // Preview consumes the finished output texture. It never re-renders the scene.

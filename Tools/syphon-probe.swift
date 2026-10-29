@@ -10,7 +10,8 @@
 //   P=build/DerivedData/Build/Products/Release   # or Debug
 //   xcrun swiftc -O -F $P -framework Syphon -Xlinker -rpath -Xlinker "$PWD/$P" \
 //     Tools/syphon-probe.swift -o build/syphon-probe
-// Run:  build/syphon-probe [seconds] [--counter] [--save frame.png]
+// Run:  build/syphon-probe [seconds] [--counter] [--sizes] [--save frame.png] [--name "Server name"]
+//        --sizes logs every change of frame size while connected (live resolution switches).
 
 import CoreGraphics
 import Foundation
@@ -22,6 +23,12 @@ import UniformTypeIdentifiers
 let args = CommandLine.arguments.dropFirst()
 let seconds = args.compactMap(Double.init).first ?? 5
 let decodeCounter = args.contains("--counter")
+let logSizes = args.contains("--sizes")
+let serverName: String = {
+    guard let i = CommandLine.arguments.firstIndex(of: "--name"), i + 1 < CommandLine.arguments.count else { return "ParticleVJ" }
+    return CommandLine.arguments[i + 1]
+}()
+let probeStart = Date()
 let savePath: String? = {
     guard let i = CommandLine.arguments.firstIndex(of: "--save"), i + 1 < CommandLine.arguments.count else { return nil }
     return CommandLine.arguments[i + 1]
@@ -34,9 +41,9 @@ var found: [String: Any]?
 let findDeadline = Date().addingTimeInterval(5)
 while found == nil && Date() < findDeadline {
     RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-    found = SyphonServerDirectory.shared().servers(matchingName: "ParticleVJ", appName: nil).first
+    found = SyphonServerDirectory.shared().servers(matchingName: serverName, appName: nil).first
 }
-guard let desc = found else { print("NO SERVER"); exit(1) }
+guard let desc = found else { print("NO SERVER named \"\(serverName)\""); exit(1) }
 print("server:", desc[SyphonServerDescriptionNameKey] ?? "?", "app:", desc[SyphonServerDescriptionAppNameKey] ?? "?")
 
 /// Reads one image row (y = 0 is the top as Resolume shows it), 4 bytes per pixel (BGRA).
@@ -71,13 +78,27 @@ final class Tally {
     let lock = NSLock()
     var frames = 0
     var numbers: [Int] = []
+    var lastSize: (Int, Int)?
+    var framesAtSize = 0
 }
 let tally = Tally()
 
 let client = SyphonMetalClient(serverDescription: desc, device: device, options: nil) { client in
     var number: Int?
-    if decodeCounter, let tex = client.newFrameImage() { number = decode(tex) }
+    var size: (Int, Int)?
+    if decodeCounter || logSizes, let tex = client.newFrameImage() {
+        if decodeCounter { number = decode(tex) }
+        size = (tex.width, tex.height)
+    }
     tally.lock.lock()
+    if logSizes, let size, tally.lastSize.map({ $0 != size }) ?? true {
+        let t = Date().timeIntervalSince(probeStart)
+        let before = tally.lastSize.map { " (after \(tally.framesAtSize) frames at \($0.0)x\($0.1))" } ?? ""
+        print(String(format: "%6.2fs  size %dx%d", t, size.0, size.1) + before)
+        tally.lastSize = size
+        tally.framesAtSize = 0
+    }
+    tally.framesAtSize += 1
     tally.frames += 1
     if let number { tally.numbers.append(number) }
     tally.lock.unlock()
@@ -107,7 +128,8 @@ if decodeCounter, !numbers.isEmpty {
     print(String(format: "unique video frames/s: %.2f", Double(unique) / seconds))
 }
 
-/// Writes the full frame as an 8-bit sRGB PNG (the bytes Resolume receives).
+/// Writes the full frame as an 8-bit sRGB PNG with alpha (the bytes Resolume receives;
+/// ParticleVJ's alpha output is premultiplied).
 func save(_ tex: MTLTexture, to path: String) {
     let bytesPerRow = tex.width * 4
     let shared = device.makeBuffer(length: bytesPerRow * tex.height, options: .storageModeShared)!
@@ -120,7 +142,7 @@ func save(_ tex: MTLTexture, to path: String) {
     blit.endEncoding()
     cb.commit()
     cb.waitUntilCompleted()
-    let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+    let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
     guard let ctx = CGContext(data: shared.contents(), width: tex.width, height: tex.height, bitsPerComponent: 8,
                               bytesPerRow: bytesPerRow, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                               bitmapInfo: info.rawValue),

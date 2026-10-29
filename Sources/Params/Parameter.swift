@@ -8,6 +8,10 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case testPattern = "test.pattern"
     case outputTargetFPS = "output.targetFPS"
     case outputMode = "output.mode"
+    case outputResolution = "output.resolution"
+    case outputCustomWidth = "output.customWidth"
+    case outputCustomHeight = "output.customHeight"
+    case outputAlpha = "output.alpha"
     case videoLoop = "video.loop"
     case particleCount = "particles.count"
     case particleSize = "particles.size"
@@ -23,6 +27,33 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case colorPalette = "color.palette"
     case colorMapping = "color.mapping"
     case colorPreservation = "color.preservation"
+}
+
+/// Values of `output.resolution`.
+enum OutputResolution: Float, CaseIterable, Sendable {
+    case hd1080 = 0
+    case qhd1440 = 1
+    case uhd4K = 2
+    case custom = 3
+
+    var label: String {
+        switch self {
+        case .hd1080: return "1080p"
+        case .qhd1440: return "1440p"
+        case .uhd4K: return "4K"
+        case .custom: return "Custom"
+        }
+    }
+
+    /// Pixel size for this setting; `custom` uses the custom width/height parameters.
+    func size(customWidth: Float, customHeight: Float) -> (width: Int, height: Int) {
+        switch self {
+        case .hd1080: return (1920, 1080)
+        case .qhd1440: return (2560, 1440)
+        case .uhd4K: return (3840, 2160)
+        case .custom: return (Int(customWidth), Int(customHeight))
+        }
+    }
 }
 
 /// Values of `output.mode`.
@@ -51,6 +82,7 @@ struct ParamChoice: Sendable, Hashable {
 
 enum ParamKind: Sendable {
     case continuous
+    case integer
     case toggle
     case choice([ParamChoice])
 }
@@ -82,6 +114,8 @@ struct Parameter: Identifiable, Sendable {
         switch kind {
         case .continuous:
             return v
+        case .integer:
+            return v.rounded()
         case .toggle:
             return v >= 0.5 ? 1 : 0
         case .choice(let options):
@@ -106,6 +140,18 @@ extension Parameter {
                   kind: .choice([ParamChoice(value: 27.5, label: "27.5"),
                                  ParamChoice(value: 30, label: "30"),
                                  ParamChoice(value: 60, label: "60")])),
+        // Output size. Changing it reallocates the output textures between frames.
+        Parameter(.outputResolution, name: "Resolution", range: 0...3, default: OutputResolution.uhd4K.rawValue,
+                  modulatable: false,
+                  kind: .choice(OutputResolution.allCases.map { ParamChoice(value: $0.rawValue, label: $0.label) })),
+        Parameter(.outputCustomWidth, name: "Width", range: 320...7680, default: 1920,
+                  unit: .pixels, modulatable: false, kind: .integer),
+        Parameter(.outputCustomHeight, name: "Height", range: 240...4320, default: 1080,
+                  unit: .pixels, modulatable: false, kind: .integer),
+        // Off: opaque frame. On: particles mode uses "light as alpha" (black = transparent),
+        // video mode makes the letterbox bars transparent. Premultiplied.
+        Parameter(.outputAlpha, name: "Alpha", range: 0...1, default: 0,
+                  modulatable: false, kind: .toggle),
         Parameter(.outputMode, name: "Output", range: 0...1, default: OutputMode.particles.rawValue,
                   modulatable: false,
                   kind: .choice([ParamChoice(value: OutputMode.particles.rawValue, label: "Particles"),

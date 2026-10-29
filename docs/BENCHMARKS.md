@@ -103,3 +103,27 @@ picking a palette applies it at preservation 0.25, Mapping and Color preservatio
 greyed out without a palette, and palettes are a grid of clickable swatches.
 | Target FPS 27.5 | — | — | Syphon: 550 frames in 20.0 s = 27.5 fps; GPU ~2.3 ms |
 
+## M1.5 Output + stats
+2026-10-28, M3 Max, Release build, 999,750 particles, HEVC 4K60 clip, Resolume connected.
+
+### Live resolution switching (Syphon probe connected throughout, `--sizes`)
+| Time | Size seen by the client | Frames before the next switch |
+|---|---|---|
+| 0.3 s | 3840×2160 | 359 |
+| 6.7 s | 1920×1080 | 466 (~56/s) |
+| 15.0 s | 2560×1440 | 475 (~56/s) |
+| 23.4 s | 3840×2160 | — |
+
+No reconnect, no dropped connection. 1080p with the window minimized: 1800 frames in 30.0 s.
+
+### Alpha ("light as alpha", premultiplied)
+Alpha mask of a captured frame: black counter blocks alpha 0, colored bars ~247, white blocks
+255; pixels premultiplied (e.g. R228 A228).
+
+### GPU readout
+The output command buffer's start→end span read 11.7–12.8 ms while the timed passes summed to
+~2.4 ms, flipped or unflipped Syphon alike (A/B in the same session). The span includes waits
+on other GPU work, so the status bar now shows **GPU = sum of timed passes** (avg and worst
+frame over 1 s) and the span only for reference. Typical at 4K/1M: GPU 4.4 ms (worst 8.4),
+CPU 0.42 ms (worst 0.80), worst frame interval 17.7 ms at 60 fps.
+

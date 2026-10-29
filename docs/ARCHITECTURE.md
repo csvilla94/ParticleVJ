@@ -27,7 +27,7 @@
 | Looping | `AVQueuePlayer` + `AVPlayerLooper`, one video output per queued copy; the render thread reads only the playing item's output, switched from the `currentItem` observer without a main-thread hop | Seek-based looping held 4–5 frames at every seam; reading every queued output mixed in pre-decoded frames from the next copy (found in M1.2) |
 | Audio (Phase 2) | `AVAudioEngine` input tap → lock-free ring buffer → vDSP FFT on its own thread → atomic band snapshot | Render thread reads one small struct per frame and never waits |
 | Parameters | Central **Parameter Registry** from day one (id, range, default, unit, modulatable flag) | One source of truth for UI, presets, randomizer, mod matrix, MIDI/OSC |
-| Output | `SyphonMetalServer`, publishing on the same command buffer | One GPU blit into an IOSurface; no CPU readback |
+| Output | `SyphonMetalServer`, publishing on the same command buffer | One GPU blit into an IOSurface; no CPU readback. As built: published `flipped: true` (Syphon's surface is bottom-row-first, as Resolume reads it), so it's a quad draw rather than a blit |
 
 ### Is Metal compute + Metal render the optimal approach? Yes.
 
@@ -222,6 +222,7 @@ Layout per spec: left (source, playback, mode, presets) · center (preview) · r
 
 - `SyphonMetalServer(name:device:)`, then `publishFrameTexture(_:on:imageRegion:flipped:)` on the frame's command buffer. A 4K BGRA frame is ~33 MB per blit, negligible on a Max chip's memory bandwidth.
 - Output size: 1920×1080, 2560×1440, 3840×2160, or custom. Target 30 or 60. Optional alpha. Configurable server name.
+  - As built (M1.5): resizing reallocates the output, source and HDR textures on the render thread between frames (frames in flight keep the old ones alive), and the preview is handed the exact texture each frame used. Alpha is "light as alpha" (max of the encoded color), premultiplied. Renaming swaps in a new server at the next frame and stops the old one on the main thread.
 - Keeps publishing with the preview hidden or minimized (render thread is independent of the window).
 - **Test in Resolume during Milestone 1.1:** image orientation, alpha behavior, and gamma, before any particle work.
 

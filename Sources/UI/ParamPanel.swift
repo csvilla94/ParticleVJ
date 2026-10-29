@@ -17,15 +17,27 @@ struct ParamPanel: View {
             VStack(alignment: .leading, spacing: 16) {
                 ForEach(Self.groups, id: \.id) { group in
                     Text(group.title).font(.headline)
-                    ForEach(ParameterRegistry.definitions.filter { $0.id.group == group.id }) { param in
+                    ForEach(ParameterRegistry.definitions.filter { $0.id.group == group.id && isVisible($0.id) }) { param in
                         ParamControl(param: param, value: registry.binding(for: param.id))
                             .disabled(!isActive(param.id))
+                    }
+                    if group.id == "output" {
+                        SyphonNameField()
                     }
                 }
                 Button("Reset all") { registry.resetAll() }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Custom width/height only show when Resolution is Custom.
+    private func isVisible(_ id: ParamID) -> Bool {
+        switch id {
+        case .outputCustomWidth, .outputCustomHeight:
+            return registry.value(.outputResolution) == OutputResolution.custom.rawValue
+        default: return true
         }
     }
 
@@ -79,6 +91,37 @@ private struct PaletteTile: View {
     }
 }
 
+/// Edits the Syphon server name; applied with Return or Apply (renaming re-creates the server).
+private struct SyphonNameField: View {
+    @EnvironmentObject private var state: AppState
+    @State private var draft = ""
+
+    private var changed: Bool {
+        let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !name.isEmpty && name != state.syphonName
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Syphon name")
+            HStack {
+                TextField("Syphon name", text: $draft)
+                    .textFieldStyle(.roundedBorder)
+                    .labelsHidden()
+                    .onSubmit { state.renameSyphon(to: draft) }
+                Button("Apply") { state.renameSyphon(to: draft) }
+                    .disabled(!changed)
+            }
+            if changed {
+                Text("Resolume will need the new source picked under Sources → Syphon.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .onAppear { draft = state.syphonName }
+        .onChange(of: state.syphonName) { _, name in draft = name }
+    }
+}
+
 struct ParamControl: View {
     let param: Parameter
     @Binding var value: Float
@@ -93,6 +136,18 @@ struct ParamControl: View {
                     Text(formatted).monospacedDigit().foregroundStyle(.secondary)
                 }
                 Slider(value: $value, in: param.range)
+            }
+        case .integer:
+            HStack {
+                Text(param.name)
+                Spacer()
+                TextField(param.name, value: Binding(get: { Int(value) }, set: { value = Float($0) }),
+                          format: .number.grouping(.never))
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .labelsHidden()
+                    .frame(width: 80)
+                Text(param.unit.rawValue).foregroundStyle(.secondary)
             }
         case .toggle:
             Toggle(param.name, isOn: Binding(get: { value >= 0.5 }, set: { value = $0 ? 1 : 0 }))

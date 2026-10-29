@@ -37,8 +37,9 @@ struct SourcePanel: View {
                     Text("Playback").font(.headline)
 
                     HStack {
+                        // Space toggles this too, via AppDelegate's key monitor (not a button
+                        // shortcut, which would steal spaces typed into text fields).
                         Button(player.isPlaying ? "Pause" : "Play") { player.togglePlay() }
-                            .keyboardShortcut(.space, modifiers: [])
                             .frame(minWidth: 60)
                         Spacer()
                         Text("\(Self.timecode(scrubbing ? scrubValue : player.currentTime)) / \(Self.timecode(info.duration))")

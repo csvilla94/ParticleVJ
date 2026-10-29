@@ -16,6 +16,7 @@ struct ParticleSettings {
     var palette: Int         // 0 = clip colors, 1… = HalloweenPalettes.all[palette - 1]
     var mapping: PaletteMapping
     var colorPreservation: Float
+    var alphaOutput: Bool
 
     init(_ snapshot: ParamSnapshot) {
         requestedCount = Int(snapshot[.particleCount])
@@ -32,6 +33,7 @@ struct ParticleSettings {
         palette = Int(snapshot[.colorPalette].rounded())
         mapping = PaletteMapping(rawValue: UInt32(snapshot[.colorMapping].rounded()))
         colorPreservation = snapshot[.colorPreservation]
+        alphaOutput = snapshot.bool(.outputAlpha)
     }
 }
 
@@ -143,6 +145,7 @@ final class ParticleSystem {
         u.paletteV = PaletteTexture.v(row: min(max(row, 0), paletteCount - 1), count: paletteCount)
         u.paletteMapping = settings.mapping.rawValue
         u.opacity = settings.opacity
+        u.alphaOutput = settings.alphaOutput ? 1 : 0
 
         memcpy(uniformBuffers[slot].contents(), &u, MemoryLayout<ParticleUniforms>.stride)
         return (uniformBuffers[slot], grid)

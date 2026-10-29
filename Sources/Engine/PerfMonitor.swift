@@ -25,20 +25,52 @@ enum GPUPass: Int, CaseIterable, Sendable {
     static let framePasses: [GPUPass] = allCases.filter { $0 != .preview }
 }
 
-/// Latest GPU timings, in milliseconds. The output frame (including Syphon's blit) and
-/// the preview run in separate command buffers; `totalMs` is their sum.
+/// GPU timings over one stats window (about a second), in milliseconds.
+///
+/// "Work" is the sum of our timed passes: what this app costs the GPU. "Span" is the output
+/// command buffer's start-to-end time, which also counts time spent waiting on other GPU
+/// work (other frames in flight, the preview, Resolume, video decode); in M1.5 it read
+/// ~12 ms while the passes summed to ~2.4 ms, so it's shown for reference only.
 struct GPUFrameTiming: Sendable {
+    /// Average and worst per-frame sum of timed passes (output frame + preview).
+    var workMs: Double = 0
+    var workMaxMs: Double = 0
+    /// Average and worst output-frame command buffer span (includes Syphon's copy).
     var frameMs: Double = 0
+    var frameMaxMs: Double = 0
+    /// Average preview command buffer time (0 when the preview isn't shown).
     var previewMs: Double = 0
+    /// Average per pass, over the frames that ran it.
     var passMs: [Double] = Array(repeating: 0, count: GPUPass.allCases.count)
 
-    var totalMs: Double { frameMs + previewMs }
+    var spanMs: Double { frameMs + previewMs }
+}
 
-    /// Drops preview numbers when the preview isn't being presented, so they don't go stale.
-    func withoutPreview() -> GPUFrameTiming {
-        var t = self
-        t.previewMs = 0
-        t.passMs[GPUPass.preview.rawValue] = 0
+/// Raw sums for one stats window, filled from Metal's completion handlers.
+struct GPUWindow: Sendable {
+    var frames = 0
+    var frameMsSum = 0.0
+    var frameMsMax = 0.0
+    var previews = 0
+    var previewMsSum = 0.0
+    var passMsSum: [Double] = Array(repeating: 0, count: GPUPass.allCases.count)
+    var passCount: [Int] = Array(repeating: 0, count: GPUPass.allCases.count)
+    /// Worst single output frame's pass sum.
+    var framePassMax = 0.0
+
+    var timing: GPUFrameTiming {
+        var t = GPUFrameTiming()
+        if frames > 0 {
+            t.frameMs = frameMsSum / Double(frames)
+            t.frameMaxMs = frameMsMax
+        }
+        if previews > 0 { t.previewMs = previewMsSum / Double(previews) }
+        for i in passMsSum.indices where passCount[i] > 0 {
+            t.passMs[i] = passMsSum[i] / Double(passCount[i])
+        }
+        let previewPass = t.passMs[GPUPass.preview.rawValue]
+        t.workMs = t.passMs.reduce(0, +)
+        t.workMaxMs = framePassMax + previewPass
         return t
     }
 }
@@ -50,8 +82,13 @@ final class PerfMonitor {
     private let sampleBuffer: MTLCounterSampleBuffer?
     private let samplesPerFrame = GPUPass.allCases.count * 2
 
-    /// Written by Metal's completion threads, read (non-blocking) by the render thread.
-    let latestGPU = TryLockBox(GPUFrameTiming())
+    /// Filled by Metal's completion threads; the render thread swaps it out once per
+    /// stats window without blocking (`takeWindow`).
+    private let window = TryLockBox(GPUWindow())
+
+    /// Returns the window collected so far and starts a new one, or nil if a completion
+    /// handler holds the lock right now (try again next frame).
+    func takeWindow() -> GPUWindow? { window.tryExchange(GPUWindow()) }
 
     // GPU-tick → nanosecond calibration, measured against mach_absolute_time.
     private let calibration = TryLockBox(Calibration())
@@ -131,15 +168,23 @@ final class PerfMonitor {
     }
 
     /// Call from the output frame's completion handler with the passes it encoded.
-    /// Passes it skipped read as zero, so numbers from an earlier mode don't linger.
+    /// Only those passes are averaged, so a mode switch doesn't leave stale numbers.
     func frameCompleted(_ commandBuffer: MTLCommandBuffer, slot: Int, encoded: Set<GPUPass>) {
         let frameMs = max(0, commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000
-        let times: [(GPUPass, Double)] = GPUPass.framePasses.map { pass in
-            (pass, encoded.contains(pass) ? (passTime(pass, slot: slot) ?? 0) : 0)
+        let times: [(GPUPass, Double)] = GPUPass.framePasses.compactMap { pass in
+            guard encoded.contains(pass), let ms = passTime(pass, slot: slot) else { return nil }
+            return (pass, ms)
         }
-        latestGPU.mutate { t in
-            t.frameMs = frameMs
-            for (pass, ms) in times { t.passMs[pass.rawValue] = ms }
+        let passSum = times.reduce(0) { $0 + $1.1 }
+        window.mutate { w in
+            w.frames += 1
+            w.frameMsSum += frameMs
+            w.frameMsMax = max(w.frameMsMax, frameMs)
+            w.framePassMax = max(w.framePassMax, passSum)
+            for (pass, ms) in times {
+                w.passMsSum[pass.rawValue] += ms
+                w.passCount[pass.rawValue] += 1
+            }
         }
     }
 
@@ -147,9 +192,13 @@ final class PerfMonitor {
     func previewCompleted(_ commandBuffer: MTLCommandBuffer, slot: Int) {
         let previewMs = max(0, commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000
         let passMs = passTime(.preview, slot: slot)
-        latestGPU.mutate { t in
-            t.previewMs = previewMs
-            if let passMs { t.passMs[GPUPass.preview.rawValue] = passMs }
+        window.mutate { w in
+            w.previews += 1
+            w.previewMsSum += previewMs
+            if let passMs {
+                w.passMsSum[GPUPass.preview.rawValue] += passMs
+                w.passCount[GPUPass.preview.rawValue] += 1
+            }
         }
     }
 

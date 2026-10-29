@@ -2,20 +2,26 @@ import Foundation
 import Metal
 import QuartzCore
 
-/// What the UI shows in the status bar. Produced by the render thread ~30×/s.
+/// What the UI shows in the status bar. Timing figures cover the last stats window
+/// (about one second), so they read steadily and still show spikes as maxima.
 struct FrameStats: Sendable {
     var fps: Double = 0
     var targetFPS: Double = 60
+    /// Longest gap between two frames in the window (spikes show up here).
+    var frameMaxMs: Double = 0
     var cpuMs: Double = 0
+    var cpuMaxMs: Double = 0
     var gpu = GPUFrameTiming()
     var passTimingAvailable = false
     var particleCount = 0
     var outputWidth = 0
     var outputHeight = 0
+    var alphaOutput = false
     var syphonName = ""
     var syphonHasClients = false
     var previewVisible = false
     var droppedFrames = 0
+    var resizeError: String?
     var hasVideo = false
     var videoWidth = 0
     var videoHeight = 0
@@ -37,13 +43,15 @@ final class RenderLoop {
     static let framesInFlight = 3
 
     let renderer: Renderer
-    let syphon: SyphonOutput
     let perf: PerfMonitor
     let preview: PreviewPresenter
     let stats = TryLockBox(FrameStats())
 
     private let params: TryLockBox<ParamSnapshot>
     private let video: TryLockBox<FileVideoSource?>
+    /// A replacement Syphon server (e.g. after a rename), handed over by the main thread.
+    private let pendingSyphon = TryLockBox<SyphonOutput?>(nil)
+    private var syphon: SyphonOutput   // render thread only after start()
     private let running = TryLockBox(false)
     private let inFlight = DispatchSemaphore(value: RenderLoop.framesInFlight)
     private var thread: Thread?
@@ -76,27 +84,36 @@ final class RenderLoop {
         thread = nil
     }
 
+    /// Main thread: publish under a new Syphon server. The render thread switches to it at
+    /// the next frame; the old server is stopped on the main thread afterwards.
+    func replaceSyphon(with server: SyphonOutput) {
+        pendingSyphon.set(server)
+    }
+
     private func run() {
         var clock = FrameClock()
         var snapshot = params.get()
         var videoSource: FileVideoSource?
         var videoFrame: VideoFrame?
-        var videoFramesThisWindow = 0
-        var videoFPS = 0.0
-        var lastVideoWindow = FrameClock.now()
         let videoDiag = VideoFrameDiagnostics.enabled ? VideoFrameDiagnostics() : nil
         var frameIndex: UInt32 = 0
         var slot = 0
         var dropped = 0
         var particleCount = 0
+        var resizeError: String?
 
-        var fpsEMA = 0.0
-        var cpuEMA = 0.0
-        var lastFrameTime = FrameClock.now()
-        var lastStatsTime = lastFrameTime
-        var lastCalibration = lastFrameTime
+        // One-second stats window, measured on this thread.
+        var windowStart = FrameClock.now()
+        var windowFrames = 0
+        var windowVideoFrames = 0
+        var windowCPUSum = 0.0
+        var windowCPUMax = 0.0
+        var windowIntervalMax = 0.0
+        var lastFrameTime = windowStart
+        var lastStatsTime = windowStart
+        var shown = FrameStats()   // last completed window, republished at ~30 Hz
         let statsInterval = FrameClock.ticks(seconds: 1.0 / 30.0)
-        let calibrationInterval = FrameClock.ticks(seconds: 1.0)
+        let windowLength = FrameClock.ticks(seconds: 1.0)
 
         while running.tryGet() ?? true {
             autoreleasepool {
@@ -105,7 +122,25 @@ final class RenderLoop {
                     videoSource = v
                     videoFrame = nil
                 }
+                if let next = pendingSyphon.tryExchange(nil), let next {
+                    let old = syphon
+                    syphon = next
+                    // Stopping does IPC; keep it off the render thread.
+                    DispatchQueue.main.async { old.stop() }
+                }
                 let targetFPS = Double(snapshot[.outputTargetFPS])
+
+                // Live resolution: reallocate between frames. Frames already on the GPU keep
+                // their (old) textures alive, so nothing has to wait.
+                let resolution = OutputResolution(rawValue: snapshot[.outputResolution]) ?? .uhd4K
+                let size = resolution.size(customWidth: snapshot[.outputCustomWidth],
+                                           customHeight: snapshot[.outputCustomHeight])
+                do {
+                    try renderer.resize(width: size.width, height: size.height)
+                    resizeError = nil
+                } catch {
+                    resizeError = "Couldn't allocate \(size.width)×\(size.height): \(error)"
+                }
 
                 clock.waitForNextFrame(fps: targetFPS)
 
@@ -132,19 +167,21 @@ final class RenderLoop {
                     if let buffer = videoSource.newFrame(forHostTime: displayTime),
                        let frame = renderer.makeVideoFrame(buffer) {
                         videoFrame = frame
-                        videoFramesThisWindow += 1
+                        windowVideoFrames += 1
                         isNew = true
                     }
                     if let videoDiag, let videoFrame { videoDiag.record(videoFrame.pixelBuffer, isNew: isNew) }
                 }
 
+                let output = renderer.outputTexture
                 var u = FrameUniforms()
-                u.outputSize = SIMD2<UInt32>(UInt32(renderer.outputTexture.width), UInt32(renderer.outputTexture.height))
+                u.outputSize = SIMD2<UInt32>(UInt32(output.width), UInt32(output.height))
                 u.time = Float(clock.elapsed)
                 u.hueSpeed = snapshot[.testHueSpeed]
                 u.brightness = snapshot[.testBrightness]
                 u.testPattern = snapshot.bool(.testPattern) ? 1 : 0
                 u.frameIndex = frameIndex
+                u.alphaOutput = snapshot.bool(.outputAlpha) ? 1 : 0
                 if let videoFrame {
                     u.hasVideo = 1
                     u.videoSize = SIMD2<UInt32>(UInt32(videoFrame.texture.width), UInt32(videoFrame.texture.height))
@@ -157,7 +194,7 @@ final class RenderLoop {
                                                   mode: mode, particleSettings: ParticleSettings(snapshot),
                                                   dt: simDt, perf: perf)
                 particleCount = result.particleCount
-                syphon.publish(renderer.outputTexture, on: cmd)
+                syphon.publish(output, on: cmd)
 
                 let completedSlot = slot
                 let perf = self.perf
@@ -170,50 +207,67 @@ final class RenderLoop {
                     semaphore.signal()
                 }
                 cmd.commit()
-                // The preview presents on its own thread; this signal never blocks.
-                preview.notifyFrameCommitted()
+                // The preview presents on its own thread; this hand-off never blocks.
+                preview.notifyFrameCommitted(output)
 
                 let now = FrameClock.now()
                 let cpuMs = FrameClock.seconds(ticks: now - cpuStart) * 1000
-                let dt = FrameClock.seconds(ticks: now - lastFrameTime)
+                let intervalMs = FrameClock.seconds(ticks: now - lastFrameTime) * 1000
                 lastFrameTime = now
-                if dt > 0 {
-                    fpsEMA = fpsEMA == 0 ? 1 / dt : fpsEMA * 0.95 + (1 / dt) * 0.05
-                }
-                cpuEMA = cpuEMA == 0 ? cpuMs : cpuEMA * 0.95 + cpuMs * 0.05
+                windowFrames += 1
+                windowCPUSum += cpuMs
+                windowCPUMax = max(windowCPUMax, cpuMs)
+                windowIntervalMax = max(windowIntervalMax, intervalMs)
 
-                if now - lastCalibration > calibrationInterval {
+                // Close the window about once a second. If a completion handler holds the GPU
+                // window's lock, retry next frame rather than wait.
+                let elapsed = now - windowStart
+                if elapsed >= windowLength, let gpuWindow = perf.takeWindow() {
+                    let seconds = FrameClock.seconds(ticks: elapsed)
+                    let previewing = preview.isPresenting(now: now)
+                    var s = FrameStats()
+                    s.fps = Double(windowFrames) / seconds
+                    s.frameMaxMs = windowIntervalMax
+                    s.cpuMs = windowCPUSum / Double(max(windowFrames, 1))
+                    s.cpuMaxMs = windowCPUMax
+                    var gpu = gpuWindow.timing
+                    if !previewing {
+                        gpu.workMs -= gpu.passMs[GPUPass.preview.rawValue]
+                        gpu.workMaxMs -= gpu.passMs[GPUPass.preview.rawValue]
+                        gpu.previewMs = 0
+                        gpu.passMs[GPUPass.preview.rawValue] = 0
+                    }
+                    s.gpu = gpu
+                    s.videoFPS = videoSource == nil ? 0 : Double(windowVideoFrames) / seconds
+                    shown = s
+
                     perf.recalibrate()
                     renderer.flushTextureCache()
-                    lastCalibration = now
+                    windowStart = now
+                    windowFrames = 0
+                    windowVideoFrames = 0
+                    windowCPUSum = 0
+                    windowCPUMax = 0
+                    windowIntervalMax = 0
                 }
-                let videoWindow = now - lastVideoWindow
-                if videoWindow >= calibrationInterval {
-                    videoFPS = Double(videoFramesThisWindow) / FrameClock.seconds(ticks: videoWindow)
-                    videoFramesThisWindow = 0
-                    lastVideoWindow = now
-                }
+
                 if now - lastStatsTime > statsInterval {
                     lastStatsTime = now
-                    var s = FrameStats()
-                    s.fps = fpsEMA
+                    var s = shown
                     s.targetFPS = targetFPS
-                    s.cpuMs = cpuEMA
-                    let previewing = preview.isPresenting(now: now)
-                    let gpu = perf.latestGPU.tryGet() ?? GPUFrameTiming()
-                    s.gpu = previewing ? gpu : gpu.withoutPreview()
                     s.passTimingAvailable = perf.supportsPassTiming
                     s.particleCount = particleCount
-                    s.outputWidth = renderer.outputTexture.width
-                    s.outputHeight = renderer.outputTexture.height
+                    s.outputWidth = output.width
+                    s.outputHeight = output.height
+                    s.alphaOutput = snapshot.bool(.outputAlpha)
                     s.syphonName = syphon.name
                     s.syphonHasClients = syphon.hasClients
-                    s.previewVisible = previewing
+                    s.previewVisible = preview.isPresenting(now: now)
                     s.droppedFrames = dropped
+                    s.resizeError = resizeError
                     s.hasVideo = videoFrame != nil
                     s.videoWidth = videoFrame?.texture.width ?? 0
                     s.videoHeight = videoFrame?.texture.height ?? 0
-                    s.videoFPS = videoSource == nil ? 0 : videoFPS
                     stats.trySet(s)
                 }
 
@@ -222,8 +276,9 @@ final class RenderLoop {
             }
         }
 
-        // Drain in-flight frames before the thread exits.
+        // Drain in-flight frames before the thread exits, then retire the server.
         for _ in 0..<Self.framesInFlight { _ = inFlight.wait(timeout: .now() + .milliseconds(500)) }
         for _ in 0..<Self.framesInFlight { inFlight.signal() }
+        syphon.stop()
     }
 }
