@@ -15,6 +15,7 @@ final class AppState: ObservableObject {
     let registry: ParameterRegistry
     let videoPlayer: VideoPlayer
     let audio: AudioCapture
+    let modMatrix: ModMatrix
     @Published private(set) var stats = FrameStats()
     @Published private(set) var startupError: String?
     /// The name Resolume lists under Sources → Syphon. Text, so it's an output setting
@@ -33,6 +34,7 @@ final class AppState: ObservableObject {
         self.registry = registry
         videoPlayer = VideoPlayer(registry: registry)
         audio = AudioCapture()
+        modMatrix = ModMatrix()
         Self.applyLaunchSettings(to: registry)
         do {
             let gpu = try GPUContext()
@@ -47,7 +49,8 @@ final class AppState: ObservableObject {
             }
             let syphon = SyphonOutput(name: syphonName, device: gpu.device)
             let loop = RenderLoop(renderer: renderer, syphon: syphon, params: registry.snapshotBox,
-                                  video: videoPlayer.sourceBox, audioRing: audio.ring)
+                                  video: videoPlayer.sourceBox, audioRing: audio.ring,
+                                  routes: modMatrix.box)
             renderLoop = loop
 
             // Stops App Nap and timer throttling while we're live.

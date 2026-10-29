@@ -8,7 +8,7 @@ struct MainView: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 SourcePanel()
-                    .frame(width: 260)
+                    .frame(width: 290)
                 Divider()
                 Group {
                     if let loop = state.renderLoop {

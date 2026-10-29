@@ -42,8 +42,11 @@ final class AudioCapture: ObservableObject {
         session = CaptureSession(ring: ring)
         devices = HAL.inputDevices()
         installListeners()
-        select(Self.launchChoice() ?? AudioSourceChoice(
-            storageValue: UserDefaults.standard.string(forKey: Self.defaultsKey) ?? "none"))
+        if let choice = Self.launchChoice() {
+            select(choice, remember: false)
+        } else {
+            select(AudioSourceChoice(storageValue: UserDefaults.standard.string(forKey: Self.defaultsKey) ?? "none"))
+        }
     }
 
     /// `--audio system`, `--audio none`, `--audio <device UID>` (scripted tests). Not persisted.
@@ -55,9 +58,9 @@ final class AudioCapture: ObservableObject {
             ? AudioSourceChoice(storageValue: value) : .device(uid: value)
     }
 
-    func select(_ newChoice: AudioSourceChoice) {
+    func select(_ newChoice: AudioSourceChoice, remember: Bool = true) {
         choice = newChoice
-        UserDefaults.standard.set(newChoice.storageValue, forKey: Self.defaultsKey)
+        if remember { UserDefaults.standard.set(newChoice.storageValue, forKey: Self.defaultsKey) }
         request += 1
         let r = request
         switch newChoice {
@@ -127,7 +130,7 @@ final class AudioCapture: ObservableObject {
             MainActor.assumeIsolated { [weak self] in
                 // The tap follows the output device it was made for; make a new one.
                 guard let self, self.choice == .systemAudio else { return }
-                self.select(.systemAudio)
+                self.select(.systemAudio, remember: false)
             }
         }
     }
@@ -138,9 +141,9 @@ final class AudioCapture: ObservableObject {
         let present = devices.contains { $0.uid == uid }
         switch state {
         case .waiting where present:
-            select(choice)
+            select(choice, remember: false)
         case .running, .starting:
-            if !present { select(choice) }   // → waiting, silence
+            if !present { select(choice, remember: false) }   // → waiting, silence
         default:
             break
         }

@@ -278,6 +278,8 @@ Device selection → FFT + 3 bands + band controls → meters → Parameter Regi
 - Tests: kicks in noise 30 dB down are caught 20/20 at 48 and 16 kHz; loud/quiet kicks 18 dB apart, 20/20; 20 s of pure noise gives ≤ 4 false hits.
 These `AudioBands` (level, transient, dB for each band) are what M2.3 routes into parameters. Cost: ~0.2 ms per frame in a Debug build, including the test signal.
 
+**Modulation (M2.3):** a route is {source: Low/Mid/High level or hits, target: any modulatable parameter, depth −1…+1 × the target's full range, curve Lin/Exp/Log/S, smoothing 0–2 s, on/off}. `ModMatrix` (main thread) owns the list, remembers it between launches, and publishes it versioned through a TryLockBox. On the render thread, each frame `Modulator` drains the audio, eases each route, sums them per target, clamps to the range, and produces the frame's snapshot (`base` = the controls, `snapshot` = base + modulation), so every consumer sees the modulated values with no other changes. A route's smoothing state survives edits to other routes. UI: the Modulation section in the left panel (route cards), right-click → Modulate with on any modulatable slider, and modulated sliders show "set → live" plus a live bar.
+
 **Camera orbit (owner request, 2026-10-29):** an Ableton-style LFO added to Angle and Tilt each frame (`CameraLFO`): Orbit depth (default ±1.5°), Orbit rate (0.05 Hz, a circle every 20 s), Orbit shape (Sine / Triangle / Wander, smoothed random), Orbit phase between the two (90° circle, 0° line). The phase accumulates, so changing the rate never jumps; depth and rate are modulatable for M2.3. No tempo sync yet (needs a tempo source, e.g. Ableton Link).
 
 ### Phase 3: Advanced visuals

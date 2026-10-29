@@ -11,6 +11,16 @@ struct ParamSnapshot: Sendable {
     subscript(id: ParamID) -> Float { values[ParameterRegistry.index(of: id)] }
 
     func bool(_ id: ParamID) -> Bool { self[id] >= 0.5 }
+
+    /// Each value plus `offsets[index]` (same order as the registry), clamped to its range.
+    /// Used for audio modulation; only modulatable (continuous) parameters get offsets.
+    func adding(_ offsets: [Float]) -> ParamSnapshot {
+        var next = values
+        for i in offsets.indices where offsets[i] != 0 {
+            next[i] = ParameterRegistry.definitions[i].sanitize(values[i] + offsets[i])
+        }
+        return ParamSnapshot(values: next, version: version)
+    }
 }
 
 extension ParamSnapshot {

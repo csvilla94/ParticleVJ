@@ -3,9 +3,11 @@ import SwiftUI
 /// Builds a control for every registered parameter. Controls only talk to the registry.
 struct ParamPanel: View {
     @EnvironmentObject private var registry: ParameterRegistry
+    @EnvironmentObject private var state: AppState
+    @EnvironmentObject private var modMatrix: ModMatrix
 
     /// Sections shown here; `video.*` parameters live in the source panel.
-    private static let groups: [(id: String, title: String)] = [
+    static let groups: [(id: String, title: String)] = [
         ("particles", "Particles"),
         ("depth", "Depth (3D)"),
         ("camera", "Camera"),
@@ -20,8 +22,10 @@ struct ParamPanel: View {
                 ForEach(Self.groups, id: \.id) { group in
                     Text(group.title).font(.headline)
                     ForEach(ParameterRegistry.definitions.filter { $0.id.group == group.id && isVisible($0.id) }) { param in
-                        ParamControl(param: param, value: registry.binding(for: param.id))
+                        ParamControl(param: param, value: registry.binding(for: param.id),
+                                     modulated: modulatedValue(param))
                             .disabled(!isActive(param.id))
+                            .contextMenu { if param.modulatable { modulateMenu(param) } }
                     }
                     if group.id == "output" {
                         SyphonNameField()
@@ -34,6 +38,29 @@ struct ParamPanel: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// The live value when an enabled route targets this parameter.
+    private func modulatedValue(_ param: Parameter) -> Float? {
+        guard modMatrix.routes.contains(where: { $0.target == param.id && $0.enabled }) else { return nil }
+        let i = ParameterRegistry.index(of: param.id)
+        let offset = state.stats.modulation.indices.contains(i) ? state.stats.modulation[i] : 0
+        return param.sanitize(registry.value(param.id) + offset)
+    }
+
+    /// Right-click → Modulate with → a source: adds a route at +25 % of the range.
+    @ViewBuilder private func modulateMenu(_ param: Parameter) -> some View {
+        Menu("Modulate with") {
+            ForEach(ModSource.allCases, id: \.self) { source in
+                Button(source.label) { modMatrix.add(ModRoute(source: source, target: param.id)) }
+            }
+        }
+        let existing = modMatrix.routes(targeting: param.id)
+        if !existing.isEmpty {
+            Button("Remove \(existing.count == 1 ? "its route" : "its \(existing.count) routes")") {
+                existing.forEach { modMatrix.remove($0.id) }
+            }
         }
     }
 
@@ -159,17 +186,41 @@ private struct SyphonNameField: View {
 struct ParamControl: View {
     let param: Parameter
     @Binding var value: Float
+    /// Where audio modulation has it right now (nil: not modulated).
+    var modulated: Float? = nil
 
     var body: some View {
         switch param.kind {
         case .continuous:
             VStack(alignment: .leading, spacing: 4) {
-                HStack {
+                HStack(spacing: 4) {
                     Text(param.name)
+                    if modulated != nil {
+                        Image(systemName: "waveform").font(.caption).foregroundStyle(Color.accentColor)
+                            .accessibilityLabel("Modulated by audio")
+                    }
                     Spacer()
-                    Text(formatted).monospacedDigit().foregroundStyle(.secondary)
+                    if let modulated {
+                        Text("\(formatted(value)) → ").monospacedDigit().foregroundStyle(.secondary)
+                            + Text(formatted(modulated)).monospacedDigit().foregroundStyle(Color.accentColor)
+                    } else {
+                        Text(formatted(value)).monospacedDigit().foregroundStyle(.secondary)
+                    }
                 }
                 Slider(value: $value, in: param.range)
+                if let modulated {
+                    // The live (modulated) position, under the slider.
+                    GeometryReader { geo in
+                        let span = param.range.upperBound - param.range.lowerBound
+                        let f = CGFloat((modulated - param.range.lowerBound) / max(span, 1e-6))
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.secondary.opacity(0.15))
+                            Capsule().fill(Color.accentColor).frame(width: max(3, geo.size.width * f))
+                        }
+                    }
+                    .frame(height: 3)
+                    .accessibilityHidden(true)
+                }
             }
         case .integer:
             HStack {
@@ -211,7 +262,7 @@ struct ParamControl: View {
         }
     }
 
-    private var formatted: String {
+    private func formatted(_ value: Float) -> String {
         let unit = param.unit.rawValue
         let span = param.range.upperBound - param.range.lowerBound
         let number = param.range.upperBound >= 10_000

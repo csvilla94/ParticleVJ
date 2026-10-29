@@ -68,6 +68,9 @@ struct SourcePanel: View {
 
                 Divider()
                 AudioPanel()
+
+                Divider()
+                ModulationPanel()
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)

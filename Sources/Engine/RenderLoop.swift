@@ -37,6 +37,8 @@ struct FrameStats: Sendable {
     var audio = AudioLevels()
     /// Band levels and transients (the M2.3 modulation sources), and hits per second per band.
     var bands = AudioBands()
+    /// This frame's modulation offset per parameter index, in its units (empty: no routes).
+    var modulation: [Float] = []
     var bandHitsPerSecond = SIMD3<Float>(repeating: 0)
 }
 
@@ -78,10 +80,14 @@ final class RenderLoop {
     private let inFlight = DispatchSemaphore(value: RenderLoop.framesInFlight)
     private var thread: Thread?
     private let audioMeter: AudioMeter   // render thread only after start()
+    private let modulator = Modulator()  // render thread only after start()
+    private let routes: TryLockBox<(version: Int, routes: [ModRoute])>
 
     init(renderer: Renderer, syphon: SyphonOutput, params: TryLockBox<ParamSnapshot>,
-         video: TryLockBox<(any VideoSource)?>, audioRing: OpaquePointer) {
+         video: TryLockBox<(any VideoSource)?>, audioRing: OpaquePointer,
+         routes: TryLockBox<(version: Int, routes: [ModRoute])>) {
         self.renderer = renderer
+        self.routes = routes
         audioMeter = AudioMeter(ring: audioRing)
         self.syphon = syphon
         self.params = params
@@ -117,7 +123,9 @@ final class RenderLoop {
 
     private func run() {
         var clock = FrameClock()
-        var snapshot = params.get()
+        // `base` is what the controls say; `snapshot` is base + this frame's audio modulation.
+        var base = params.get()
+        var snapshot = base
         var videoSource: (any VideoSource)?
         var videoFrame: VideoFrame?
         let videoDiag = VideoFrameDiagnostics.enabled ? VideoFrameDiagnostics() : nil
@@ -157,7 +165,7 @@ final class RenderLoop {
 
         while running.tryGet() ?? true {
             autoreleasepool {
-                if let s = params.tryGet() { snapshot = s }
+                if let s = params.tryGet() { base = s }
                 if let v = video.tryGet(), v !== videoSource {
                     videoSource = v
                     videoFrame = nil
@@ -199,6 +207,13 @@ final class RenderLoop {
                 }
                 cmd.label = "Frame \(frameIndex)"
 
+                // Simulation step: time since the previous frame, capped so a stall can't explode springs.
+                let simDt = Float(min(FrameClock.seconds(ticks: cpuStart - lastFrameTime), 1.0 / 20.0))
+                // Audio: drain what arrived since the last frame (lock-free), then modulation.
+                audioMeter.update(dt: simDt, settings: BandSettings(base))
+                modulator.refresh(from: routes)
+                snapshot = modulator.apply(to: base, bands: audioMeter.bands, dt: simDt)
+
                 var isNewVideoFrame = false
                 // Pull the frame due when this output frame reaches the screen (about one
                 // frame from now). No new frame means we keep showing the last one.
@@ -233,11 +248,7 @@ final class RenderLoop {
                     u.videoSize = SIMD2<UInt32>(UInt32(videoFrame.texture.width), UInt32(videoFrame.texture.height))
                 }
 
-                // Simulation step: time since the previous frame, capped so a stall can't explode springs.
-                let simDt = Float(min(FrameClock.seconds(ticks: cpuStart - lastFrameTime), 1.0 / 20.0))
                 let mode = OutputMode(rawValue: snapshot[.outputMode]) ?? .particles
-                // Audio: drain what arrived since the last frame (lock-free).
-                audioMeter.update(dt: simDt, settings: BandSettings(snapshot))
 
                 var depthRequest: DepthFrameRequest?
                 var depthCapture: (estimator: DepthEstimator, sourceID: Int)?
@@ -388,6 +399,7 @@ final class RenderLoop {
                     s.depthInUse = depthInUse
                     s.audio = audioMeter.levels
                     s.bands = audioMeter.bands
+                    s.modulation = modulator.offsets
                     stats.trySet(s)
                 }
 
