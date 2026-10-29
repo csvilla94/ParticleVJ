@@ -24,6 +24,8 @@ struct ModulationPanel: View {
                 .accessibilityLabel("Add route")
             }
 
+            OpenGraphLink()
+
             if modMatrix.routes.isEmpty {
                 Text("Nothing is modulated yet. Add a route here, or right-click a slider on the right and choose Modulate with.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -139,5 +141,18 @@ private struct RouteCard: View {
         let unit = param.unit.rawValue
         let units = span >= 20 ? String(format: "%+.0f", amount) : String(format: "%+.2f", amount)
         return String(format: "%+.0f %%", route.depth * 100) + " · up to " + units + (unit.isEmpty ? "" : " \(unit)")
+    }
+}
+
+private struct OpenGraphLink: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button {
+            openWindow(id: ModGraphView.windowID)
+        } label: {
+            Label("Open node view", systemImage: "point.3.connected.trianglepath.dotted")
+        }
+        .help("Wire bands to parameters with cables (⇧⌘G)")
     }
 }

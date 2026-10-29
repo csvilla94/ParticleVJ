@@ -18,6 +18,9 @@ struct ParticleVJApp: App {
         }
         .defaultSize(width: 1600, height: 900)
         .commands {
+            CommandGroup(after: .windowArrangement) {
+                OpenModGraphButton()
+            }
             CommandMenu("Presets") {
                 Button("Update Current Preset") {
                     if let name = delegate.state.presets.current { delegate.state.presets.save(as: name) }
@@ -32,6 +35,24 @@ struct ParticleVJApp: App {
                 Button("Show Presets Folder") { delegate.state.presets.revealInFinder() }
             }
         }
+
+        // Node view of the modulation routes, e.g. on a second screen during a set.
+        Window("Modulation Graph", id: ModGraphView.windowID) {
+            ModGraphView()
+                .environmentObject(delegate.state)
+                .environmentObject(delegate.state.registry)
+                .environmentObject(delegate.state.modMatrix)
+        }
+        .defaultSize(width: 1000, height: 640)
+    }
+}
+
+struct OpenModGraphButton: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Modulation Graph") { openWindow(id: ModGraphView.windowID) }
+            .keyboardShortcut("g", modifiers: [.command, .shift])
     }
 }
 
