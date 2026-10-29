@@ -55,8 +55,13 @@ final class AudioTests: XCTestCase {
         // Full-scale square wave: RMS 1, peak 1. With −6 dB gain both are ~0.5.
         let square = (0..<4800).map { $0 % 2 == 0 ? Float(1) : -1 }
         PVAudioRingWriteMono(ring, square, UInt32(square.count))
+        var settings = BandSettings()
+        settings.inputGainDB = -6
         var levels = AudioLevels()
-        for _ in 0..<60 { levels = meter.update(dt: 1 / 60, gain: AudioLevels.linear(decibels: -6)) ; PVAudioRingWriteMono(ring, square, 800) }
+        for _ in 0..<60 {
+            levels = meter.update(dt: 1 / 60, settings: settings)
+            PVAudioRingWriteMono(ring, square, 800)
+        }
         XCTAssertEqual(levels.rms, 0.501, accuracy: 0.01)
         XCTAssertEqual(levels.peak, 0.501, accuracy: 0.01)
     }
@@ -68,7 +73,7 @@ final class AudioTests: XCTestCase {
         // Old loud samples followed by more than half a ring of silence: only silence is read.
         PVAudioRingWriteMono(ring, [Float](repeating: 1, count: 1000), 1000)
         PVAudioRingWriteMono(ring, [Float](repeating: 0, count: 3000), 3000)
-        let levels = meter.update(dt: 1 / 60, gain: 1)
+        let levels = meter.update(dt: 1 / 60, settings: BandSettings())
         XCTAssertEqual(levels.peak, 0)
     }
 

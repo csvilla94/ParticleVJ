@@ -35,6 +35,9 @@ struct FrameStats: Sendable {
     var depthInUse = false
     /// Audio input level after Input gain (linear), from the render thread's meter.
     var audio = AudioLevels()
+    /// Band levels and transients (the M2.3 modulation sources), and hits per second per band.
+    var bands = AudioBands()
+    var bandHitsPerSecond = SIMD3<Float>(repeating: 0)
 }
 
 /// What the AI depth map was computed from. When it changes, results for the old source
@@ -233,7 +236,7 @@ final class RenderLoop {
                 let simDt = Float(min(FrameClock.seconds(ticks: cpuStart - lastFrameTime), 1.0 / 20.0))
                 let mode = OutputMode(rawValue: snapshot[.outputMode]) ?? .particles
                 // Audio: drain what arrived since the last frame (lock-free).
-                audioMeter.update(dt: simDt, gain: AudioLevels.linear(decibels: snapshot[.audioGain]))
+                audioMeter.update(dt: simDt, settings: BandSettings(snapshot))
 
                 var depthRequest: DepthFrameRequest?
                 var depthCapture: (estimator: DepthEstimator, sourceID: Int)?
@@ -332,6 +335,8 @@ final class RenderLoop {
                     s.depthLatencyMs = depthCounts.latencyMs
                     s.depthInUse = depthInUse
                     s.audio = audioMeter.levels
+                    s.bands = audioMeter.bands
+                    s.bandHitsPerSecond = SIMD3<Float>(audioMeter.takeBandHits()) / Float(seconds)
                     shown = s
                     statsLog?.record(s, particles: particleCount, width: output.width, height: output.height,
                                      dropped: dropped)
@@ -372,6 +377,7 @@ final class RenderLoop {
                     }
                     s.depthInUse = depthInUse
                     s.audio = audioMeter.levels
+                    s.bands = audioMeter.bands
                     stats.trySet(s)
                 }
 

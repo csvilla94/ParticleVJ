@@ -213,9 +213,10 @@ struct ParamControl: View {
 
     private var formatted: String {
         let unit = param.unit.rawValue
+        let span = param.range.upperBound - param.range.lowerBound
         let number = param.range.upperBound >= 10_000
             ? Int(value).formatted()
-            : String(format: "%.2f", value)
+            : String(format: span >= 20 ? "%.0f" : "%.2f", value)
         return number + (unit.isEmpty ? "" : " \(unit)")
     }
 }

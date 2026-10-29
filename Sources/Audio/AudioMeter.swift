@@ -48,6 +48,7 @@ final class AudioMeter {
     private var readPosition: UInt64
     private var scratch: [Float]
     private var ballistics = MeterBallistics()
+    private let analyzer = BandAnalyzer()
 
     init(ring: OpaquePointer) {
         self.ring = ring
@@ -56,10 +57,15 @@ final class AudioMeter {
     }
 
     var levels: AudioLevels { ballistics.levels }
+    var bands: AudioBands { analyzer.output }
+    func takeBandHits() -> SIMD3<Int32> { analyzer.takeHits() }
 
-    /// Reads new samples, applies `gain` (linear) and advances the meter by `dt` seconds.
+    /// Reads new samples, then advances the meter and the bands by `dt` seconds.
     @discardableResult
-    func update(dt: Float, gain: Float) -> AudioLevels {
+    func update(dt: Float, settings: BandSettings) -> AudioLevels {
+        let gain = AudioLevels.linear(decibels: settings.inputGainDB)
+        let sampleRate = PVAudioRingSampleRate(ring)
+        defer { analyzer.advanceFrame(dt: dt, settings: settings, live: sampleRate > 0) }
         let written = PVAudioRingWritten(ring)
         // Fell behind (or the ring was idle a long time): only the newest half is safe to read.
         let maxRead = UInt64(scratch.count)
@@ -75,6 +81,7 @@ final class AudioMeter {
             PVAudioRingCopy(ring, readPosition, buf.baseAddress!, UInt32(count))
             vDSP_rmsqv(buf.baseAddress!, 1, &rms, vDSP_Length(count))
             vDSP_maxmgv(buf.baseAddress!, 1, &peak, vDSP_Length(count))
+            analyzer.process(buf.baseAddress!, count: count, sampleRate: sampleRate, settings: settings)
         }
         readPosition = written
         ballistics.update(rms: rms * gain, peak: peak * gain, dt: dt)

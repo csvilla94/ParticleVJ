@@ -41,6 +41,26 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case depthSource = "depth.source"
     case depthSmoothing = "depth.smoothing"
     case audioGain = "audio.gain"
+    case audioEdgeLowMid = "audio.edgeLowMid"
+    case audioEdgeMidHigh = "audio.edgeMidHigh"
+    case audioLowGain = "audio.low.gain"
+    case audioLowThreshold = "audio.low.threshold"
+    case audioLowSensitivity = "audio.low.sensitivity"
+    case audioLowAttack = "audio.low.attack"
+    case audioLowRelease = "audio.low.release"
+    case audioLowSmoothing = "audio.low.smoothing"
+    case audioMidGain = "audio.mid.gain"
+    case audioMidThreshold = "audio.mid.threshold"
+    case audioMidSensitivity = "audio.mid.sensitivity"
+    case audioMidAttack = "audio.mid.attack"
+    case audioMidRelease = "audio.mid.release"
+    case audioMidSmoothing = "audio.mid.smoothing"
+    case audioHighGain = "audio.high.gain"
+    case audioHighThreshold = "audio.high.threshold"
+    case audioHighSensitivity = "audio.high.sensitivity"
+    case audioHighAttack = "audio.high.attack"
+    case audioHighRelease = "audio.high.release"
+    case audioHighSmoothing = "audio.high.smoothing"
 }
 
 /// Values of `output.fit`.
@@ -96,6 +116,7 @@ enum ParamUnit: String, Sendable {
     case degrees = "°"
     case seconds = "s"
     case decibels = "dB"
+    case milliseconds = "ms"
 }
 
 struct ParamChoice: Sendable, Hashable {
@@ -256,5 +277,58 @@ extension Parameter {
         // target: audio driving its own gain would feed back.
         Parameter(.audioGain, name: "Input gain", range: -24...24, default: 0, unit: .decibels,
                   modulatable: false),
-    ]
+        // Bands (M2.2): crossover points between Low / Mid / High. The outer edges are fixed at
+        // 20 Hz and 16 kHz (or the input's Nyquist, if lower).
+        Parameter(.audioEdgeLowMid, name: "Low / Mid", range: 40...500, default: 150, unit: .hertz,
+                  modulatable: false),
+        Parameter(.audioEdgeMidHigh, name: "Mid / High", range: 500...8000, default: 2000, unit: .hertz,
+                  modulatable: false),
+    ] + AudioBand.allCases.flatMap(\.parameters)
+}
+
+/// The three analysis bands (M2.2).
+enum AudioBand: Int, CaseIterable, Sendable {
+    case low, mid, high
+
+    var name: String {
+        switch self {
+        case .low: return "Low"
+        case .mid: return "Mid"
+        case .high: return "High"
+        }
+    }
+
+    enum Setting: String, CaseIterable {
+        case gain, threshold, sensitivity, attack, release, smoothing
+    }
+
+    /// e.g. `audio.low.threshold`.
+    func id(_ setting: Setting) -> ParamID {
+        guard let id = ParamID(rawValue: "audio.\(name.lowercased()).\(setting.rawValue)") else {
+            fatalError("Missing ParamID for audio.\(name.lowercased()).\(setting.rawValue)")
+        }
+        return id
+    }
+
+    /// Per band: gain and threshold place the band's level; sensitivity sets how many dB above
+    /// the threshold reach full scale (and how readily transients fire); attack / release shape
+    /// the envelope; smoothing eases the result per frame. Not modulatable: audio driving its
+    /// own analysis would feed back.
+    fileprivate var parameters: [Parameter] {
+        let threshold: Float = [-50, -55, -60][rawValue]
+        let attack: Float = [5, 10, 5][rawValue]
+        let release: Float = [200, 250, 150][rawValue]
+        return [
+            Parameter(id(.gain), name: "Gain", range: -24...24, default: 0, unit: .decibels, modulatable: false),
+            Parameter(id(.threshold), name: "Threshold", range: -90...0, default: threshold, unit: .decibels,
+                      modulatable: false),
+            Parameter(id(.sensitivity), name: "Sensitivity", range: 0...1, default: 0.5, modulatable: false),
+            Parameter(id(.attack), name: "Attack", range: 1...200, default: attack, unit: .milliseconds,
+                      modulatable: false),
+            Parameter(id(.release), name: "Release", range: 20...2000, default: release, unit: .milliseconds,
+                      modulatable: false),
+            Parameter(id(.smoothing), name: "Smoothing", range: 0...1, default: 0.03, unit: .seconds,
+                      modulatable: false),
+        ]
+    }
 }

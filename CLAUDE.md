@@ -32,7 +32,7 @@ xcodebuild -project ParticleVJ.xcodeproj -scheme ParticleVJ -configuration Debug
 - `Tools/syphon-probe.swift`: a Syphon client like Resolume; counts frames and checks pixels. Build instructions are in its header.
 - `--set id=value` (repeatable) starts the app with parameter values, e.g. `open -a ParticleVJ photo.heic --args --set depth.source=1 --set camera.yaw=50`.
 - `PVJ_DEPTH_DUMP=/path/depth-#.png` saves the first AI depth map of each source as a PNG (white = near).
-- `PVJ_STATS_LOG` CSVs include the depth pass time, depth maps per second and model time, and the audio RMS / peak in dBFS.
+- `PVJ_STATS_LOG` CSVs include the depth pass time, depth maps per second and model time, the audio RMS / peak in dBFS, and per band level, dB and transient hits per second.
 - `--audio system|none|<device UID>` starts listening to that input (not remembered). BlackHole's UID is `BlackHole16ch_UID`.
 - `PVJ_VIDEO_DIAG=1` (e.g. `open --env PVJ_VIDEO_DIAG=1 --stderr build/app.err -a ParticleVJ clip.mov`) makes the app log, every 5 s, how many stamped frames it showed, repeated, or skipped. This is the reliable smoothness check; the probe can't tell skips from its own read timing at 60 fps.
 
@@ -67,7 +67,7 @@ Do not start the next phase until the current one is complete and confirmed by t
 `docs/references/` holds screenshots/clips from the owner's two reference videos. The videos have not been analyzed yet; don't invent observations about them. Ask the owner for references before Phase 3 look-development.
 
 ## Status
-- **Current:** Milestone 2.2 (Bands) in progress.
+- **Current:** Milestone 2.2 (Bands), implemented, waiting for the owner to check it with real music. 2048-pt FFT → Low / Mid / High with adjustable crossovers, per band Gain / Threshold / Sensitivity / Attack / Release / Smoothing, level + transient (spectral flux), three band meters with hit lights in the Audio panel. 41/41 tests (synthetic sines, kick pattern, edges, 16 kHz input). Not yet seen on screen or with live music.
 - **Done:** Milestone 2.1 (Audio input), run by the owner on 2026-10-29 with their Logitech StreamCam mic (16 kHz, 2 ch → mono, meter following the room at about −22 dB, render steady at 60 fps), who then said to proceed. System audio (process tap) is built, but nobody has tried it live yet.
 - **Done:** Milestone 1.8 (AI depth), confirmed by the owner with their own footage in Resolume on 2026-10-29: Depth source Brightness / AI; Depth Anything V2 Small on the Neural Engine at the clip's frame rate (30 maps/s, 27 ms each, Release), zero-copy in and out, eased by AI smoothing; render thread unaffected (60 fps, same worst frame, 0 drops while toggling; 60 s minimized OK).
 - **Done:** Milestone 1.7 (3D particles + parallax), confirmed by the owner with their own clips in Resolume on 2026-10-29. Matches reference 1: depth = (brightness + animated noise waves) × Depth, perspective camera (Angle, Tilt, Distance, Field of view; all modulatable for Phase 2 audio), perspective sprite sizes, Round / Square sprites, threshold Softness, Fit / Fill, still images (PNG/JPG/HEIC, transparency → empty). Parallax measured on a still; 3D costs nothing extra (`docs/BENCHMARKS.md`).
