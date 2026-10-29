@@ -83,6 +83,54 @@ final class BandAnalyzerTests: XCTestCase {
         XCTAssertEqual(analyzer.takeHits(), .zero, "taking resets the count")
     }
 
+    /// Deterministic white noise in −1…1.
+    private final class Noise {
+        private var state: UInt32 = 12345
+        func next() -> Float {
+            state = state &* 1_664_525 &+ 1_013_904_223
+            return Float(state >> 8) / Float(1 << 23) - 1
+        }
+    }
+
+    /// 120 BPM kick (60 Hz, decaying 20/s), `amplitude(beat)` per beat.
+    private func kick(_ t: Double, amplitude: (Int) -> Double = { _ in 0.6 }) -> Float {
+        let phase = t.truncatingRemainder(dividingBy: 0.5)
+        return Float(amplitude(Int(t / 0.5)) * sin(2 * .pi * 60 * phase) * exp(-phase * 20))
+    }
+
+    func testKicksInRoomNoiseAreAllCaughtWithoutExtras() {
+        // Like a webcam mic in a room: noise 30 dB under the kicks, in every band.
+        for rate: Float in [48_000, 16_000] {
+            let analyzer = BandAnalyzer()
+            let noise = Noise()
+            run(analyzer, seconds: 10, sampleRate: rate) { t in self.kick(t) + 0.02 * noise.next() }
+            let hits = analyzer.takeHits()
+            XCTAssertEqual(Int(hits.x), 20, accuracy: 1, "one low hit per kick at \(rate) Hz")
+            XCTAssertLessThanOrEqual(Int(hits.z), 2, "noise alone barely fires the high band at \(rate) Hz")
+        }
+    }
+
+    func testKicksAreCaughtAtChangingVolume() {
+        // Beats alternate loud and 18 dB quieter, the whole run at both levels.
+        let analyzer = BandAnalyzer()
+        let noise = Noise()
+        run(analyzer, seconds: 10) { t in
+            self.kick(t, amplitude: { $0 % 4 < 2 ? 0.6 : 0.075 }) + 0.003 * noise.next()
+        }
+        XCTAssertEqual(Int(analyzer.takeHits().x), 20, accuracy: 1)
+    }
+
+    func testNoiseAloneDoesNotFire() {
+        let analyzer = BandAnalyzer()
+        let noise = Noise()
+        // The noise starting from silence is a real onset in every band; count after that.
+        run(analyzer, seconds: 1) { _ in 0.05 * noise.next() }
+        _ = analyzer.takeHits()
+        run(analyzer, seconds: 20) { _ in 0.05 * noise.next() }
+        let hits = analyzer.takeHits()
+        XCTAssertLessThanOrEqual(Int(hits.x + hits.y + hits.z), 4, "misfires over 20 s of noise: \(hits)")
+    }
+
     func testSteadyToneHitsOnlyAtItsStart() {
         let analyzer = BandAnalyzer()
         run(analyzer, seconds: 3, sine(1000, 0.5))

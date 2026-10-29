@@ -140,6 +140,7 @@ final class RenderLoop {
         var depthCounts = (maps: 0, latencyMs: 0.0)
         var depthInUse = false
         var depthWanted = false
+        var cameraLFO = CameraLFO()
 
         // One-second stats window, measured on this thread.
         var windowStart = FrameClock.now()
@@ -276,8 +277,17 @@ final class RenderLoop {
                     depthSmoothedSourceID = -1
                 }
 
+                // Camera orbit LFO, around wherever Angle and Tilt are set.
+                var particleSettings = ParticleSettings(snapshot)
+                let orbit = cameraLFO.advance(dt: simDt, rate: snapshot[.cameraLFORate],
+                                              depth: snapshot[.cameraLFODepth],
+                                              shape: LFOShape(rawValue: snapshot[.cameraLFOShape]) ?? .sine,
+                                              phaseOffsetDegrees: snapshot[.cameraLFOPhase])
+                particleSettings.camera.yawDegrees += orbit.x
+                particleSettings.camera.pitchDegrees += orbit.y
+
                 let result = renderer.encodeFrame(into: cmd, slot: slot, uniforms: u, video: videoFrame?.texture,
-                                                  mode: mode, particleSettings: ParticleSettings(snapshot),
+                                                  mode: mode, particleSettings: particleSettings,
                                                   dt: simDt, perf: perf, depthRequest: depthRequest)
                 depthInUse = result.usedAIDepth
                 particleCount = result.particleCount

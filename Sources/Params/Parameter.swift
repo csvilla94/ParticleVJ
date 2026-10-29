@@ -41,6 +41,10 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case depthSource = "depth.source"
     case depthSmoothing = "depth.smoothing"
     case audioGain = "audio.gain"
+    case cameraLFODepth = "camera.lfoDepth"
+    case cameraLFORate = "camera.lfoRate"
+    case cameraLFOShape = "camera.lfoShape"
+    case cameraLFOPhase = "camera.lfoPhase"
     case audioEdgeLowMid = "audio.edgeLowMid"
     case audioEdgeMidHigh = "audio.edgeMidHigh"
     case audioLowGain = "audio.low.gain"
@@ -270,6 +274,17 @@ extension Parameter {
         Parameter(.cameraDistance, name: "Distance", range: 0.3...3, default: 1.1, modulatable: true),
         Parameter(.cameraFOV, name: "Field of view", range: 15...100, default: 40, unit: .degrees,
                   modulatable: true),
+        // Orbit: an Ableton-style LFO on Angle and Tilt, on by default and very subtle (±1.5°,
+        // one circle every 20 s). Phase 90° = circle, 0° = diagonal line, between = ellipse.
+        Parameter(.cameraLFODepth, name: "Orbit depth", range: 0...20, default: 1.5, unit: .degrees,
+                  modulatable: true),
+        Parameter(.cameraLFORate, name: "Orbit rate", range: 0.01...2, default: 0.05, unit: .hertz,
+                  modulatable: true),
+        Parameter(.cameraLFOShape, name: "Orbit shape", range: 0...2, default: LFOShape.sine.rawValue,
+                  modulatable: false,
+                  kind: .choice(LFOShape.allCases.map { ParamChoice(value: $0.rawValue, label: $0.label) })),
+        Parameter(.cameraLFOPhase, name: "Orbit phase", range: 0...180, default: 90, unit: .degrees,
+                  modulatable: false),
         Parameter(.outputFit, name: "Fit", range: 0...1, default: OutputFit.fit.rawValue, modulatable: false,
                   kind: .choice([ParamChoice(value: OutputFit.fit.rawValue, label: "Fit"),
                                  ParamChoice(value: OutputFit.fill.rawValue, label: "Fill")])),

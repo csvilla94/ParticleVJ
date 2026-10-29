@@ -265,10 +265,20 @@ Device selection → FFT + 3 bands + band controls → meters → Parameter Regi
 
 **Audio input (M2.1):** the IOProc (Core Audio's real-time thread) only calls `PVAudioRingWriteDownmix` (C, no locks or allocation): all channels averaged to mono, appended to a 65,536-sample ring with an atomic write counter. The render thread reads whatever arrived since its last frame (at most the newest half of the ring) and updates the meter: RMS (10 ms attack, 300 ms release) and peak (0.8 s hold, then 24 dB/s). Device start/stop runs on a serial queue, never the main or render thread. System audio is a private aggregate device containing one global stereo process tap; it's rebuilt when the default output device changes. Input devices need the Microphone permission; system audio needs Screen & System Audio Recording. With an ad-hoc signed build, macOS may ask again after a rebuild.
 
-**Bands (M2.2):** the render thread passes each frame's new samples (after Input gain) to `BandAnalyzer`: every 512 samples, a 2048-point Hann FFT (vDSP), calibrated so a full-scale sine reads 0 dBFS. Bands: Low 20 Hz–*Low/Mid* (150), Mid to *Mid/High* (2 kHz), High to 16 kHz or the input's Nyquist (a 16 kHz webcam mic tops out at 8 kHz). Per band:
+**Bands (M2.2):** the render thread passes each frame's new samples (after Input gain) to `BandAnalyzer`: a Hann FFT (vDSP) every quarter window, about 43 ms whatever the input (2048 points at ≥ 32 kHz, 1024 below, e.g. a 16 kHz webcam mic), calibrated so a full-scale sine reads 0 dBFS. Bands: Low 20 Hz–*Low/Mid* (150), Mid to *Mid/High* (2 kHz), High to 16 kHz or the input's Nyquist. Per band:
 - **level** = (band dB + band Gain − Threshold) / range, clamped 0…1, where range = 60 − 54 × Sensitivity dB (33 dB at the default). Then an attack/release envelope per FFT hop, then Smoothing per frame.
-- **transient** = 1 when spectral flux (the average dB rise across the band's bins since the last hop, floor −90 dB) exceeds its 0.5 s average × (1 + 3 × (1 − Sensitivity)) + 0.5 dB, while the band is above its Threshold, at most every 80 ms; it falls with a 120 ms time constant.
+- **transient (hit)**, revised after the owner saw misses and misfires through a webcam mic. Flux is the dB the band's energy grew, counting only bins that rose (energy-weighted, so flickering noise bins barely count). A hit needs all of these:
+  - flux ≥ max(1 dB, its 1 s mean + (3 − 2.25 × Sensitivity) × its standard deviation);
+  - the band louder than its last 0.25 s average by 7 − 4 × Sensitivity + 6/√bins dB (narrow bands wobble more);
+  - the band above its own noise floor + 3 dB and above −90 dBFS;
+  - the band within 40 dB of the loudest band (masking: a kick's faint click doesn't count as a hat);
+  - re-armed (flux fell back since the last hit), and at least 80 ms since it.
+
+  The hit value falls with a 120 ms time constant. Threshold affects level only, not hits.
+- Tests: kicks in noise 30 dB down are caught 20/20 at 48 and 16 kHz; loud/quiet kicks 18 dB apart, 20/20; 20 s of pure noise gives ≤ 4 false hits.
 These `AudioBands` (level, transient, dB for each band) are what M2.3 routes into parameters. Cost: ~0.2 ms per frame in a Debug build, including the test signal.
+
+**Camera orbit (owner request, 2026-10-29):** an Ableton-style LFO added to Angle and Tilt each frame (`CameraLFO`): Orbit depth (default ±1.5°), Orbit rate (0.05 Hz, a circle every 20 s), Orbit shape (Sine / Triangle / Wander, smoothed random), Orbit phase between the two (90° circle, 0° line). The phase accumulates, so changing the rate never jumps; depth and rate are modulatable for M2.3. No tempo sync yet (needs a tempo source, e.g. Ableton Link).
 
 ### Phase 3: Advanced visuals
 Curl-noise turbulence → disintegration → trails → bloom → optical flow → density-follows-light → emitters → Halloween preset pack. Reference screenshots are needed here.

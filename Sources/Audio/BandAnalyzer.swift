@@ -45,60 +45,73 @@ struct AudioBands: Sendable, Equatable {
     var decibels = SIMD3<Float>(repeating: -120)
 }
 
-/// 2048-point Hann FFT every 512 samples (vDSP) into three bands, each with an envelope
-/// follower and spectral-flux transient detection. Runs on the render thread, fed with the
-/// samples that arrived since the last frame; every buffer is allocated up front.
+/// Hann-windowed FFT (vDSP) every quarter window into three bands, each with an envelope
+/// follower and transient (hit) detection. The window is about 43 ms whatever the input:
+/// 2048 points at 32 kHz and up, 1024 below (a 16 kHz webcam mic). Runs on the render
+/// thread, fed with the samples that arrived since the last frame; buffers are allocated up
+/// front (and again only if the input's sample rate crosses 32 kHz).
 final class BandAnalyzer {
-    static let fftSize = 2048
-    static let hop = 512
+    static let maxFFTSize = 2048
     static let lowestHz: Float = 20
     static let highestHz: Float = 16_000
-    /// Bins quieter than this don't count toward transients (noise floor flicker).
-    static let fluxFloorDB: Float = -90
     static let transientDecay: Float = 0.12
-    static let fluxAverageTime: Float = 0.5
     static let minHitInterval: Float = 0.08
+    /// Hits: how long the flux statistics remember, the smallest energy rise that counts, and
+    /// how far above its own noise floor a band must be.
+    static let fluxStatsTime: Float = 1
+    static let minRiseDB: Float = 1
+    static let gateAboveFloorDB: Float = 3
+    static let floorRiseDBPerSecond: Float = 3
+    /// A hit also needs the band louder than its recent average (this long) by 7 − 4 × Sensitivity dB,
+    /// and louder than this (quieter is FFT leakage, not sound).
+    static let averageTime: Float = 0.25
+    static let silenceDB: Float = -90
+    static let maskedBelowLoudestDB: Float = 40
     /// More hops than this in one frame (after a stall) only analyze the newest.
     static let maxHopsPerFrame = 16
 
-    private static let log2n = vDSP_Length(11)
-    private static let bins = fftSize / 2
-    /// Sum of squared bins → amplitude²: zrip's ×2 scale, N/2, and the Hann window's energy
-    /// spread (1.5), so a sine of amplitude A reads A (0 dBFS at full scale).
-    private static let powerScale: Float = 1 / (1.5 * Float(fftSize / 2) * Float(fftSize / 2))
+    static func fftSize(sampleRate: Float) -> Int { sampleRate < 32_000 ? 1024 : 2048 }
 
     private let setup: FFTSetup
+    private var size = 0
+    private var hop: Int { size / 4 }
+    private var bins: Int { size / 2 }
+    /// Sum of squared bins → amplitude²: zrip's ×2 scale, N/2, and the Hann window's energy
+    /// spread (1.5), so a sine of amplitude A reads A (0 dBFS at full scale).
+    private var powerScale: Float = 0
     private var window: [Float]
-    /// The newest fftSize samples live at [0, fftSize); new ones are appended after them.
+    /// The newest `size` samples live at [0, size); new ones are appended after them.
     private var buffer: [Float]
-    private var filled = BandAnalyzer.fftSize
+    private var filled = 0
     private var windowed: [Float]
     private var real: [Float]
     private var imag: [Float]
     private var power: [Float]
-    private var binDB: [Float]
-    private var previousBinDB: [Float]
+    private var previousPower: [Float]
 
     private var envelope = SIMD3<Float>(repeating: 0)
-    private var fluxAverage = SIMD3<Float>(repeating: 0)
+    private var fluxMean = SIMD3<Float>(repeating: 0)
+    private var fluxVariance = SIMD3<Float>(repeating: 0)
+    private var armed = SIMD3<Float>(repeating: 1)
+    private var floorDB = SIMD3<Float>(repeating: -120)
+    private var averageDB = SIMD3<Float>(repeating: -120)
     private var sinceHit = SIMD3<Float>(repeating: 1)
     private var hits = SIMD3<Int32>(repeating: 0)
     private(set) var output = AudioBands()
 
     init() {
-        guard let setup = vDSP_create_fftsetup(Self.log2n, FFTRadix(kFFTRadix2)) else {
+        guard let setup = vDSP_create_fftsetup(vDSP_Length(11), FFTRadix(kFFTRadix2)) else {
             fatalError("Couldn't create the FFT setup")
         }
         self.setup = setup
-        window = [Float](repeating: 0, count: Self.fftSize)
-        vDSP_hann_window(&window, vDSP_Length(Self.fftSize), Int32(vDSP_HANN_DENORM))
-        buffer = [Float](repeating: 0, count: Self.fftSize + Self.hop)
-        windowed = [Float](repeating: 0, count: Self.fftSize)
-        real = [Float](repeating: 0, count: Self.bins)
-        imag = [Float](repeating: 0, count: Self.bins)
-        power = [Float](repeating: 0, count: Self.bins)
-        binDB = [Float](repeating: Self.fluxFloorDB, count: Self.bins)
-        previousBinDB = binDB
+        let n = Self.maxFFTSize
+        window = [Float](repeating: 0, count: n)
+        buffer = [Float](repeating: 0, count: n + n / 4)
+        windowed = [Float](repeating: 0, count: n)
+        real = [Float](repeating: 0, count: n / 2)
+        imag = [Float](repeating: 0, count: n / 2)
+        power = [Float](repeating: 0, count: n / 2)
+        previousPower = power
     }
 
     deinit { vDSP_destroy_fftsetup(setup) }
@@ -109,26 +122,38 @@ final class BandAnalyzer {
         return hits
     }
 
+    private func configure(size newSize: Int) {
+        size = newSize
+        vDSP_hann_window(&window, vDSP_Length(size), Int32(vDSP_HANN_DENORM))
+        powerScale = 1 / (1.5 * Float(size / 2) * Float(size / 2))
+        for i in buffer.indices { buffer[i] = 0 }
+        for i in previousPower.indices { previousPower[i] = 0 }
+        filled = size
+    }
+
     /// Appends new samples and analyzes every complete hop.
     func process(_ samples: UnsafePointer<Float>, count: Int, sampleRate: Float, settings: BandSettings) {
         guard sampleRate > 0, count > 0 else { return }
-        let keep = min(count, Self.maxHopsPerFrame * Self.hop)
+        let wanted = Self.fftSize(sampleRate: sampleRate)
+        if wanted != size { configure(size: wanted) }
+        let keep = min(count, Self.maxHopsPerFrame * hop)
         var src = samples + (count - keep)
         var remaining = keep
         while remaining > 0 {
-            let n = min(remaining, Self.fftSize + Self.hop - filled)
+            let n = min(remaining, size + hop - filled)
             buffer.withUnsafeMutableBufferPointer { buf in
                 (buf.baseAddress! + filled).update(from: src, count: n)
             }
             filled += n
             src += n
             remaining -= n
-            if filled == Self.fftSize + Self.hop {
+            if filled == size + hop {
+                let (size, hop) = (self.size, self.hop)
                 buffer.withUnsafeMutableBufferPointer { buf in
                     let base = buf.baseAddress!
-                    base.update(from: base + Self.hop, count: Self.fftSize)
+                    base.update(from: base + hop, count: size)
                 }
-                filled = Self.fftSize
+                filled = size
                 analyze(sampleRate: sampleRate, settings: settings)
             }
         }
@@ -147,65 +172,94 @@ final class BandAnalyzer {
     }
 
     private func analyze(sampleRate: Float, settings: BandSettings) {
-        let n = vDSP_Length(Self.fftSize)
-        vDSP_vmul(buffer, 1, window, 1, &windowed, 1, n)
+        let bins = self.bins
+        vDSP_vmul(buffer, 1, window, 1, &windowed, 1, vDSP_Length(size))
+        let log2n = vDSP_Length(size.trailingZeroBitCount)
+        swap(&power, &previousPower)
         real.withUnsafeMutableBufferPointer { re in
             imag.withUnsafeMutableBufferPointer { im in
                 var split = DSPSplitComplex(realp: re.baseAddress!, imagp: im.baseAddress!)
                 windowed.withUnsafeBytes { raw in
-                    vDSP_ctoz(raw.bindMemory(to: DSPComplex.self).baseAddress!, 2, &split, 1, vDSP_Length(Self.bins))
+                    vDSP_ctoz(raw.bindMemory(to: DSPComplex.self).baseAddress!, 2, &split, 1, vDSP_Length(bins))
                 }
-                vDSP_fft_zrip(setup, &split, 1, Self.log2n, FFTDirection(FFT_FORWARD))
-                vDSP_zvmags(&split, 1, &power, 1, vDSP_Length(Self.bins))
+                vDSP_fft_zrip(setup, &split, 1, log2n, FFTDirection(FFT_FORWARD))
+                vDSP_zvmags(&split, 1, &power, 1, vDSP_Length(bins))
             }
         }
         power[0] = 0   // DC (and the packed Nyquist bin)
-        var scale = Self.powerScale
-        vDSP_vsmul(power, 1, &scale, &power, 1, vDSP_Length(Self.bins))
+        var scale = powerScale
+        vDSP_vsmul(power, 1, &scale, &power, 1, vDSP_Length(bins))
 
-        swap(&binDB, &previousBinDB)
-        var floorPower: Float = 1e-12
-        vDSP_vsadd(power, 1, &floorPower, &binDB, 1, vDSP_Length(Self.bins))
-        var one: Float = 1
-        vDSP_vdbcon(binDB, 1, &one, &binDB, 1, vDSP_Length(Self.bins), 0)
-
-        let hopTime = Float(Self.hop) / sampleRate
-        let binHz = sampleRate / Float(Self.fftSize)
+        let hopTime = Float(hop) / sampleRate
+        let binHz = sampleRate / Float(size)
         let top = min(Self.highestHz, sampleRate / 2 - binHz)
         let edges = SIMD4<Float>(Self.lowestHz, min(settings.lowMid, top), min(settings.midHigh, top), top)
         let range = settings.rangeDB
+        let statsBlend = 1 - exp(-hopTime / Self.fluxStatsTime)
+
+        // Pass 1: each band's energy now, before, and added by bins that got louder.
+        var sum = SIMD3<Float>(repeating: 0)
+        var previous = SIMD3<Float>(repeating: 0)
+        var rise = SIMD3<Float>(repeating: 0)
+        var present = SIMD3<Float>(repeating: 0)
+        var binCount = SIMD3<Float>(repeating: 1)
         for i in 0..<3 {
             let k0 = max(1, Int((edges[i] / binHz).rounded(.up)))
-            let k1 = min(Self.bins, Int((edges[i + 1] / binHz).rounded(.up)))   // exclusive
-            guard k1 > k0 else {
+            let k1 = min(bins, Int((edges[i + 1] / binHz).rounded(.up)))   // exclusive
+            guard k1 > k0 else { continue }
+            present[i] = 1
+            binCount[i] = Float(k1 - k0)
+            for k in k0..<k1 {
+                sum[i] += power[k]
+                previous[i] += previousPower[k]
+                rise[i] += max(0, power[k] - previousPower[k])
+            }
+        }
+        var bandDB = SIMD3<Float>(repeating: -120)
+        for i in 0..<3 where present[i] > 0 { bandDB[i] = 10 * log10(sum[i] + 1e-12) }
+        let loudest = bandDB.max()
+
+        // Pass 2: level and hits.
+        for i in 0..<3 {
+            guard present[i] > 0 else {
                 output.decibels[i] = -120
                 envelope[i] += (0 - envelope[i]) * (1 - exp(-hopTime / settings.release[i]))
                 continue
             }
-            var sum: Float = 0
-            power.withUnsafeBufferPointer { vDSP_sve($0.baseAddress! + k0, 1, &sum, vDSP_Length(k1 - k0)) }
-            let db = 10 * log10(sum + 1e-12) + settings.inputGainDB + settings.gainDB[i]
+            let db = bandDB[i] + settings.inputGainDB + settings.gainDB[i]
             output.decibels[i] = db
             let target = min(max((db - settings.thresholdDB[i]) / range[i], 0), 1)
             let tau = target > envelope[i] ? settings.attack[i] : settings.release[i]
             envelope[i] += (target - envelope[i]) * (1 - exp(-hopTime / max(tau, 0.001)))
 
-            // Spectral flux: average rise in dB across the band's bins since the last hop.
-            var rise: Float = 0
-            for k in k0..<k1 {
-                rise += max(0, max(binDB[k], Self.fluxFloorDB) - max(previousBinDB[k], Self.fluxFloorDB))
-            }
-            let flux = rise / Float(k1 - k0)
-            // A hit is flux well above its recent average (how far: sensitivity), while the
-            // band is above its threshold, at most every 80 ms.
-            let needed = fluxAverage[i] * (1 + 3 * (1 - settings.sensitivity[i])) + 0.5
+            // Hits. Flux = how many dB the band's energy grew, counting only bins that rose, so
+            // quiet noise bins (which flicker by several dB) barely count. A hit is flux far
+            // above its recent spread (how far: Sensitivity) and at least 1 dB, with the band
+            // louder than its last quarter second and above its own noise floor. Noise makes
+            // flux spikes too, but they don't lift the whole band the way a kick or snare does.
+            // A band more than 40 dB under the loudest one is masked (a kick's faint click in
+            // the highs isn't a hat). After a hit the band re-arms once flux drops back.
+            let flux = 10 * log10((previous[i] + rise[i] + 1e-12) / (previous[i] + 1e-12))
+            let k = 3 - 2.25 * settings.sensitivity[i]
+            let needed = max(Self.minRiseDB, fluxMean[i] + k * fluxVariance[i].squareRoot())
+            // Noise wobbles a band by about 1/√bins, so narrow bands (Low has ~6 bins) need more.
+            let jump = 7 - 4 * settings.sensitivity[i] + 6 / binCount[i].squareRoot()
+            floorDB[i] = bandDB[i] < floorDB[i] ? bandDB[i] : floorDB[i] + Self.floorRiseDBPerSecond * hopTime
             sinceHit[i] += hopTime
-            if flux > needed, target > 0, sinceHit[i] >= Self.minHitInterval {
+            if flux < needed {
+                armed[i] = 1
+            } else if armed[i] > 0, sinceHit[i] >= Self.minHitInterval,
+                      bandDB[i] > Self.silenceDB, bandDB[i] > loudest - Self.maskedBelowLoudestDB,
+                      bandDB[i] > floorDB[i] + Self.gateAboveFloorDB, bandDB[i] > averageDB[i] + jump {
                 output.transient[i] = 1
                 sinceHit[i] = 0
+                armed[i] = 0
                 hits[i] &+= 1
             }
-            fluxAverage[i] += (flux - fluxAverage[i]) * (1 - exp(-hopTime / Self.fluxAverageTime))
+            averageDB[i] += (bandDB[i] - averageDB[i]) * (1 - exp(-hopTime / Self.averageTime))
+            let delta = flux - fluxMean[i]
+            fluxMean[i] += delta * statsBlend
+            fluxVariance[i] += (delta * delta - fluxVariance[i]) * statsBlend
         }
     }
 }
