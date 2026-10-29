@@ -48,7 +48,8 @@ struct ParticleSettings {
         depthNoiseScale = snapshot[.depthNoiseScale]
         depthNoiseSpeed = snapshot[.depthNoiseSpeed]
         camera = ParticleCamera(yawDegrees: snapshot[.cameraYaw], pitchDegrees: snapshot[.cameraPitch],
-                                distance: snapshot[.cameraDistance], fovDegrees: snapshot[.cameraFOV])
+                                distance: snapshot[.cameraDistance], fovDegrees: snapshot[.cameraFOV],
+                                panX: snapshot[.cameraPanX], panY: snapshot[.cameraPanY])
     }
 }
 

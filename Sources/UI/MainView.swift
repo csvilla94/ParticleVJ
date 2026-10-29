@@ -4,6 +4,14 @@ struct MainView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: VideoPlayer
 
+    /// Stateless: it reads and writes the registry, and reads the output size from stats.
+    private var navigator: CameraNavigator {
+        let state = self.state
+        return CameraNavigator(registry: state.registry) {
+            CGSize(width: max(state.stats.outputWidth, 1), height: max(state.stats.outputHeight, 1))
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
@@ -12,7 +20,8 @@ struct MainView: View {
                 Divider()
                 Group {
                     if let loop = state.renderLoop {
-                        PreviewView(target: loop.preview.target)
+                        PreviewView(target: loop.preview.target, navigator: navigator)
+                            .help("Left-drag: tumble · Middle-drag: pan · Right-drag or scroll: dolly · H: home")
                     } else {
                         Text(state.startupError ?? "Starting…")
                             .foregroundStyle(.secondary)

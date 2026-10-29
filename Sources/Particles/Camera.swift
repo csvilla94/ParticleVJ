@@ -9,13 +9,17 @@ struct ParticleCamera: Equatable, Sendable {
     /// Multiple of the fit distance: < 1 is closer, > 1 further away.
     var distance: Float = 1
     var fovDegrees: Float = 40
+    /// Sideways / vertical shift of the view, in frame heights (TouchDesigner-style pan: the
+    /// camera and its pivot move together in the view plane).
+    var panX: Float = 0
+    var panY: Float = 0
 
     /// Distance at which a plane one unit tall fills the vertical field of view.
     var fitDistance: Float { 0.5 / tan(fovDegrees * .pi / 360) }
 
     func viewProjection(aspect: Float) -> simd_float4x4 {
         let eye = fitDistance * max(distance, 0.05)
-        let view = Self.translation(0, 0, -eye)
+        let view = Self.translation(panX, panY, -eye)
             * Self.rotationX(pitchDegrees * .pi / 180)
             * Self.rotationY(yawDegrees * .pi / 180)
         return Self.perspective(fovY: fovDegrees * .pi / 180, aspect: aspect, near: 0.01, far: 100) * view

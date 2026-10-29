@@ -7,12 +7,17 @@ import SwiftUI
 /// its layer and visibility; it never drives rendering.
 struct PreviewView: NSViewRepresentable {
     let target: TryLockBox<PreviewTarget>
+    var navigator: CameraNavigator?
 
     func makeNSView(context: Context) -> PreviewNSView {
-        PreviewNSView(target: target)
+        let view = PreviewNSView(target: target)
+        view.navigator = navigator
+        return view
     }
 
-    func updateNSView(_ nsView: PreviewNSView, context: Context) {}
+    func updateNSView(_ nsView: PreviewNSView, context: Context) {
+        nsView.navigator = navigator
+    }
 
     static func dismantleNSView(_ nsView: PreviewNSView, coordinator: ()) {
         nsView.detach()
@@ -23,6 +28,10 @@ final class PreviewNSView: NSView {
     private let target: TryLockBox<PreviewTarget>
     private let metalLayer = CAMetalLayer()
     private var observers: [NSObjectProtocol] = []
+    /// TouchDesigner-style camera navigation (see CameraNavigator).
+    var navigator: CameraNavigator?
+    private var dragMode: CameraNavigator.Mode?
+    private var lastDragPoint: CGPoint?
 
     init(target: TryLockBox<PreviewTarget>) {
         self.target = target
@@ -88,6 +97,58 @@ final class PreviewNSView: NSView {
 
     private func publish() {
         target.set(PreviewTarget(layer: window == nil ? nil : metalLayer, visible: isVisible))
+    }
+
+    // MARK: Camera navigation
+
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private func beginDrag(_ event: NSEvent) {
+        window?.makeFirstResponder(self)
+        dragMode = CameraNavigator.mode(button: event.buttonNumber, modifiers: event.modifierFlags)
+        lastDragPoint = convert(event.locationInWindow, from: nil)
+        NSCursor.closedHand.push()
+    }
+
+    private func continueDrag(_ event: NSEvent) {
+        guard let mode = dragMode, let last = lastDragPoint else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        lastDragPoint = p
+        navigator?.drag(mode, dx: p.x - last.x, dy: p.y - last.y, viewSize: bounds.size)
+    }
+
+    private func endDrag() {
+        if dragMode != nil { NSCursor.pop() }
+        dragMode = nil
+        lastDragPoint = nil
+    }
+
+    override func mouseDown(with event: NSEvent) { beginDrag(event) }
+    override func mouseDragged(with event: NSEvent) { continueDrag(event) }
+    override func mouseUp(with event: NSEvent) { endDrag() }
+    override func rightMouseDown(with event: NSEvent) { beginDrag(event) }
+    override func rightMouseDragged(with event: NSEvent) { continueDrag(event) }
+    override func rightMouseUp(with event: NSEvent) { endDrag() }
+    override func otherMouseDown(with event: NSEvent) { beginDrag(event) }
+    override func otherMouseDragged(with event: NSEvent) { continueDrag(event) }
+    override func otherMouseUp(with event: NSEvent) { endDrag() }
+
+    override func scrollWheel(with event: NSEvent) {
+        navigator?.scroll(dy: event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas)
+    }
+
+    override func magnify(with event: NSEvent) {
+        navigator?.magnify(event.magnification)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.charactersIgnoringModifiers?.lowercased() == "h",
+           event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            navigator?.home()
+        } else {
+            super.keyDown(with: event)
+        }
     }
 
     func detach() {

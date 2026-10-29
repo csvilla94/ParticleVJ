@@ -42,6 +42,8 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case depthSmoothing = "depth.smoothing"
     case audioGain = "audio.gain"
     case cameraLFODepth = "camera.lfoDepth"
+    case cameraPanX = "camera.panX"
+    case cameraPanY = "camera.panY"
     case cameraLFORate = "camera.lfoRate"
     case cameraLFOShape = "camera.lfoShape"
     case cameraLFOPhase = "camera.lfoPhase"
@@ -274,6 +276,9 @@ extension Parameter {
         Parameter(.cameraDistance, name: "Distance", range: 0.3...3, default: 1.1, modulatable: true),
         Parameter(.cameraFOV, name: "Field of view", range: 15...100, default: 40, unit: .degrees,
                   modulatable: true),
+        // Pan, in frame heights. Set by middle-dragging the preview (TouchDesigner navigation).
+        Parameter(.cameraPanX, name: "Pan X", range: -2...2, default: 0, modulatable: true),
+        Parameter(.cameraPanY, name: "Pan Y", range: -2...2, default: 0, modulatable: true),
         // Orbit: an Ableton-style LFO on Angle and Tilt, on by default and very subtle (±1.5°,
         // one circle every 20 s). Phase 90° = circle, 0° = diagonal line, between = ellipse.
         Parameter(.cameraLFODepth, name: "Orbit depth", range: 0...20, default: 1.5, unit: .degrees,

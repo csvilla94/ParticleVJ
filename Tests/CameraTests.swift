@@ -68,3 +68,72 @@ final class CameraLFOTests: XCTestCase {
         XCTAssertEqual(CameraLFO.wave(.triangle, 0.75), -1)
     }
 }
+
+@MainActor
+final class CameraNavigatorTests: XCTestCase {
+    private func make() -> (ParameterRegistry, CameraNavigator) {
+        let registry = ParameterRegistry()
+        registry.set([.cameraYaw: 0, .cameraPitch: 0, .cameraDistance: 1])
+        return (registry, CameraNavigator(registry: registry) { CGSize(width: 3840, height: 2160) })
+    }
+
+    func testButtonsMapLikeTouchDesigner() {
+        XCTAssertEqual(CameraNavigator.mode(button: 0, modifiers: []), .tumble)
+        XCTAssertEqual(CameraNavigator.mode(button: 2, modifiers: []), .pan, "middle-drag pans")
+        XCTAssertEqual(CameraNavigator.mode(button: 1, modifiers: []), .dolly)
+        XCTAssertEqual(CameraNavigator.mode(button: 0, modifiers: .shift), .pan, "trackpad")
+        XCTAssertEqual(CameraNavigator.mode(button: 0, modifiers: .option), .dolly, "trackpad")
+    }
+
+    func testTumbleTurnsAndTilts() {
+        let (registry, nav) = make()
+        nav.drag(.tumble, dx: 100, dy: -50, viewSize: CGSize(width: 1600, height: 900))
+        XCTAssertEqual(registry.value(.cameraYaw), 30, accuracy: 1e-4)
+        XCTAssertEqual(registry.value(.cameraPitch), 15, accuracy: 1e-4)
+        nav.drag(.tumble, dx: 10_000, dy: 0, viewSize: CGSize(width: 1600, height: 900))
+        XCTAssertEqual(registry.value(.cameraYaw), 90, "clamped to Angle's range")
+    }
+
+    func testPanTracksTheCursor() {
+        let (registry, nav) = make()
+        // 1600×900 view showing a 16:9 output: dragging the full height moves one frame height
+        // at distance 1 (the visible height), so the image stays under the cursor.
+        nav.drag(.pan, dx: 0, dy: 900, viewSize: CGSize(width: 1600, height: 900))
+        XCTAssertEqual(registry.value(.cameraPanY), 1, accuracy: 1e-4)
+        registry.set(.cameraDistance, 2)
+        // Letterboxed: a 1600×1800 view shows the 16:9 output 900 pt tall.
+        nav.drag(.pan, dx: 450, dy: 0, viewSize: CGSize(width: 1600, height: 1800))
+        XCTAssertEqual(registry.value(.cameraPanX), 1, accuracy: 1e-4)
+    }
+
+    func testDollyAndScrollMoveInAndClamp() {
+        let (registry, nav) = make()
+        nav.drag(.dolly, dx: 100, dy: 0, viewSize: CGSize(width: 1600, height: 900))
+        XCTAssertLessThan(registry.value(.cameraDistance), 1, "right moves in")
+        let d = registry.value(.cameraDistance)
+        nav.scroll(dy: -50, precise: true)
+        XCTAssertGreaterThan(registry.value(.cameraDistance), d, "scrolling toward you moves out")
+        nav.scroll(dy: 100_000, precise: true)
+        XCTAssertEqual(registry.value(.cameraDistance), ParameterRegistry.definition(.cameraDistance).range.lowerBound)
+    }
+
+    func testHomeIsTheFlatFramedView() {
+        let (registry, nav) = make()
+        registry.set([.cameraYaw: 40, .cameraPitch: -20, .cameraDistance: 2.5, .cameraPanX: 0.7, .cameraPanY: -0.3])
+        nav.home()
+        XCTAssertEqual(registry.value(.cameraYaw), 0)
+        XCTAssertEqual(registry.value(.cameraPitch), 0)
+        XCTAssertEqual(registry.value(.cameraDistance), 1)
+        XCTAssertEqual(registry.value(.cameraPanX), 0)
+        XCTAssertEqual(registry.value(.cameraPanY), 0)
+    }
+
+    func testPanShiftsTheImageByFrameHeights() {
+        // At distance 1 the frame is exactly 2 clip units tall, so a pan of 0.5 frame heights
+        // moves the center by 1 clip unit.
+        let camera = ParticleCamera(panX: 0, panY: 0.5)
+        let p = camera.viewProjection(aspect: 16 / 9) * SIMD4<Float>(0, 0, 0, 1)
+        XCTAssertEqual(p.y / p.w, 1, accuracy: 1e-4)
+        XCTAssertEqual(p.x / p.w, 0, accuracy: 1e-4)
+    }
+}
