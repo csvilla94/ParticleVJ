@@ -19,6 +19,8 @@ struct ParamPanel: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                PresetPanel()
+                Divider()
                 ForEach(Self.groups, id: \.id) { group in
                     Text(group.title).font(.headline)
                     ForEach(ParameterRegistry.definitions.filter { $0.id.group == group.id && isVisible($0.id) }) { param in

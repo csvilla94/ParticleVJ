@@ -16,6 +16,7 @@ final class AppState: ObservableObject {
     let videoPlayer: VideoPlayer
     let audio: AudioCapture
     let modMatrix: ModMatrix
+    let presets: PresetStore
     @Published private(set) var stats = FrameStats()
     @Published private(set) var startupError: String?
     /// The name Resolume lists under Sources → Syphon. Text, so it's an output setting
@@ -35,6 +36,7 @@ final class AppState: ObservableObject {
         videoPlayer = VideoPlayer(registry: registry)
         audio = AudioCapture()
         modMatrix = ModMatrix()
+        presets = PresetStore(registry: registry, modMatrix: modMatrix)
         Self.applyLaunchSettings(to: registry)
         do {
             let gpu = try GPUContext()

@@ -13,9 +13,25 @@ struct ParticleVJApp: App {
                 .environmentObject(delegate.state.videoPlayer)
                 .environmentObject(delegate.state.audio)
                 .environmentObject(delegate.state.modMatrix)
+                .environmentObject(delegate.state.presets)
                 .frame(minWidth: 1100, minHeight: 600)
         }
         .defaultSize(width: 1600, height: 900)
+        .commands {
+            CommandMenu("Presets") {
+                Button("Update Current Preset") {
+                    if let name = delegate.state.presets.current { delegate.state.presets.save(as: name) }
+                }
+                .keyboardShortcut("s")
+                Divider()
+                Button("Previous Preset") { delegate.state.presets.step(-1) }
+                    .keyboardShortcut("[")
+                Button("Next Preset") { delegate.state.presets.step(1) }
+                    .keyboardShortcut("]")
+                Divider()
+                Button("Show Presets Folder") { delegate.state.presets.revealInFinder() }
+            }
+        }
     }
 }
 

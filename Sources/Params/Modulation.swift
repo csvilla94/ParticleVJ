@@ -88,6 +88,7 @@ final class ModMatrix: ObservableObject {
     func add(_ route: ModRoute) { set(routes + [route]) }
     func remove(_ id: UUID) { set(routes.filter { $0.id != id }) }
     func removeAll() { set([]) }
+    func replace(with routes: [ModRoute]) { set(routes) }
 
     func update(_ id: UUID, _ change: (inout ModRoute) -> Void) {
         guard let i = routes.firstIndex(where: { $0.id == id }) else { return }

@@ -38,6 +38,19 @@ final class ParameterRegistry: ObservableObject {
         publish()
     }
 
+    /// Sets several at once (a preset) and publishes a single snapshot, so the render thread
+    /// never sees half of a change.
+    func set(_ newValues: [ParamID: Float]) {
+        var next = values
+        for (id, v) in newValues {
+            let i = Self.index(of: id)
+            next[i] = Self.definitions[i].sanitize(v)
+        }
+        guard next != values else { return }
+        values = next
+        publish()
+    }
+
     func reset(_ id: ParamID) { set(id, Self.definition(id).defaultValue) }
 
     func resetAll() {
