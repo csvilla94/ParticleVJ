@@ -273,6 +273,20 @@ struct ParamControl: View {
                     }
                 }
             }
+        case .choice(let options) where options.count > 4:
+            // Long lists (e.g. beat divisions) as a menu: a segmented control that wide would
+            // push the whole panel past its edge.
+            HStack {
+                Text(param.name)
+                Spacer()
+                Picker(param.name, selection: $value) {
+                    ForEach(options, id: \.self) { option in
+                        Text(option.label).tag(option.value)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
         case .choice(let options):
             VStack(alignment: .leading, spacing: 4) {
                 Text(param.name)

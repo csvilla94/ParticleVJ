@@ -353,7 +353,7 @@ extension Parameter {
         // 20 Hz and 16 kHz (or the input's Nyquist, if lower).
         // Tempo (owner request, 2026-10-29): detected from the audio, or set by hand / tap.
         // Detected tempos fold into [Range from, 2 × Range from); ½× / 2× fixes octave errors.
-        Parameter(.tempoMode, name: "Tempo", range: 0...1, default: TempoMode.auto.rawValue, modulatable: false,
+        Parameter(.tempoMode, name: "Mode", range: 0...1, default: TempoMode.auto.rawValue, modulatable: false,
                   kind: .choice([ParamChoice(value: TempoMode.auto.rawValue, label: "Detect"),
                                  ParamChoice(value: TempoMode.manual.rawValue, label: "Manual / tap")])),
         Parameter(.tempoManualBPM, name: "BPM", range: 60...200, default: 120, unit: .none, modulatable: false),

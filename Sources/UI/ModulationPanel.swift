@@ -1,9 +1,16 @@
 import SwiftUI
 
-/// Left panel, below Audio: the mod matrix. Each route is a card: source → target, depth,
-/// curve and smoothing. Routes also start from a slider's right-click menu.
+/// Left panel, below Audio: the mod matrix, one card per source (owner request): the source's
+/// live view (LFO scope with its shape / rate / sync, or the audio signal) and a row for every
+/// parameter it drives, with that route's depth, curve and smoothing. Routes also start from a
+/// slider's right-click menu and from cables in the node view.
 struct ModulationPanel: View {
     @EnvironmentObject private var modMatrix: ModMatrix
+
+    /// Sources with at least one route, in a fixed order (audio, then LFOs).
+    private var activeSources: [ModSource] {
+        ModSource.allCases.filter { source in modMatrix.routes.contains { $0.source == source } }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -13,17 +20,12 @@ struct ModulationPanel: View {
                 Menu {
                     Section("Audio") {
                         ForEach(ModSource.audioSources, id: \.self) { source in
-                            Button(source.label) {
-                                modMatrix.add(ModRoute(source: source, target: Self.defaultTarget(for: source)))
-                            }
+                            Button(source.label) { modMatrix.add(Self.newRoute(source)) }
                         }
                     }
                     Section("LFOs") {
                         ForEach(ModSource.lfoSources, id: \.self) { source in
-                            Button(source.label) {
-                                modMatrix.add(ModRoute(source: source, target: Self.defaultTarget(for: source),
-                                                       depth: 0.05, smoothing: 0))
-                            }
+                            Button(source.label) { modMatrix.add(Self.newRoute(source)) }
                         }
                     }
                 } label: {
@@ -31,26 +33,31 @@ struct ModulationPanel: View {
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
-                .accessibilityLabel("Add route")
+                .accessibilityLabel("Add a source")
             }
 
             OpenGraphLink()
 
             if modMatrix.routes.isEmpty {
-                Text("Nothing is modulated yet. Add a route here, or right-click a slider on the right and choose Modulate with.")
+                Text("Nothing is modulated yet. Add a source here, or right-click a slider on the right and choose Modulate with.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            ForEach(modMatrix.routes) { route in
-                RouteCard(route: route)
+            ForEach(activeSources, id: \.self) { source in
+                SourceCard(source: source)
             }
 
             if modMatrix.routes.count > 1 {
-                Button("Remove all routes", role: .destructive) { modMatrix.removeAll() }
+                Button("Remove all modulation", role: .destructive) { modMatrix.removeAll() }
                     .font(.caption)
             }
         }
+    }
+
+    static func newRoute(_ source: ModSource, target: ParamID? = nil) -> ModRoute {
+        ModRoute(source: source, target: target ?? defaultTarget(for: source),
+                 depth: ModRoute.defaultDepth(for: source), smoothing: source.isBipolar ? 0 : 0.05)
     }
 
     /// A starting target that reads well for each source: hits punch the depth, levels move
@@ -72,7 +79,67 @@ struct ModulationPanel: View {
     }
 }
 
-private struct RouteCard: View {
+/// One source and everything it modulates.
+private struct SourceCard: View {
+    let source: ModSource
+    @EnvironmentObject private var modMatrix: ModMatrix
+
+    private var routes: [ModRoute] { modMatrix.routes.filter { $0.source == source } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Circle().fill(ModGraphView.color(source)).frame(width: 9, height: 9)
+                Text(source.label).font(.callout.weight(.semibold))
+                Spacer()
+                Menu {
+                    ForEach(ParamPanel.groups, id: \.id) { group in
+                        let params = ParameterRegistry.definitions.filter { $0.modulatable && $0.id.group == group.id }
+                        if !params.isEmpty {
+                            Section(group.title) {
+                                ForEach(params) { p in
+                                    Button(p.name) { modMatrix.add(ModulationPanel.newRoute(source, target: p.id)) }
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Label("Target", systemImage: "plus")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Modulate another parameter with \(source.label)")
+                Button {
+                    routes.forEach { modMatrix.remove($0.id) }
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.borderless)
+                .help("Stop \(source.label) modulating anything")
+                .accessibilityLabel("Remove \(source.label) and its targets")
+            }
+
+            if let i = source.lfoIndex {
+                LiveLFOScope(index: i).frame(height: 22)
+                LFOSettings(index: i)
+            } else {
+                LiveSourceMeter(source: source).frame(height: 6)
+            }
+
+            ForEach(routes) { route in
+                Divider()
+                TargetRow(route: route)
+            }
+        }
+        .font(.callout)
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(ModGraphView.color(source).opacity(0.35)))
+    }
+}
+
+/// One parameter a source drives: on/off, target, depth, curve and smoothing.
+private struct TargetRow: View {
     let route: ModRoute
     @EnvironmentObject private var modMatrix: ModMatrix
 
@@ -83,28 +150,13 @@ private struct RouteCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Toggle("On", isOn: Binding(get: { route.enabled }, set: { v in update { $0.enabled = v } }))
                     .toggleStyle(.checkbox)
                     .labelsHidden()
-                    .help("Turn this route on or off")
-                Picker("From", selection: Binding(get: { route.source }, set: { v in update { $0.source = v } })) {
-                    ForEach(ModSource.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-                .labelsHidden()
-                Button {
-                    modMatrix.remove(route.id)
-                } label: {
-                    Image(systemName: "trash")
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Remove route")
-            }
-
-            HStack(spacing: 6) {
-                Image(systemName: "arrow.turn.down.right").foregroundStyle(.secondary)
-                Picker("To", selection: Binding(get: { route.target }, set: { v in update { $0.target = v } })) {
+                    .help("Turn this target on or off")
+                Picker("Target", selection: Binding(get: { route.target }, set: { v in update { $0.target = v } })) {
                     ForEach(ParamPanel.groups, id: \.id) { group in
                         let params = ParameterRegistry.definitions.filter { $0.modulatable && $0.id.group == group.id }
                         if !params.isEmpty {
@@ -115,52 +167,118 @@ private struct RouteCard: View {
                     }
                 }
                 .labelsHidden()
-            }
-
-            if let i = route.source.lfoIndex {
-                LiveRouteScope(route: route).frame(height: 22)
-                LFOSettings(index: i)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text("Depth")
-                    Spacer()
-                    Text(depthText).monospacedDigit().foregroundStyle(.secondary)
+                Button {
+                    modMatrix.remove(route.id)
+                } label: {
+                    Image(systemName: "xmark")
                 }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Remove \(param.name)")
+            }
+
+            HStack(spacing: 6) {
                 Slider(value: Binding(get: { route.depth }, set: { v in update { $0.depth = v } }),
                        in: ModRoute.depthRange)
+                Text(depthText).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .frame(minWidth: 70, alignment: .trailing)
             }
 
-            Picker("Curve", selection: Binding(get: { route.curve }, set: { v in update { $0.curve = v } })) {
-                ForEach(ModCurve.allCases, id: \.self) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .help("Lin: as is. Exp: only strong signals move it. Log: small signals already move it. S: eases both ends.")
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text("Smoothing")
-                    Spacer()
-                    Text(String(format: "%.2f s", route.smoothing)).monospacedDigit().foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Picker("Curve", selection: Binding(get: { route.curve }, set: { v in update { $0.curve = v } })) {
+                    ForEach(ModCurve.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
+                .labelsHidden()
+                .fixedSize()
+                .help("Lin: as is. Exp: only strong signals move it. Log: small signals already move it. S: eases both ends.")
+                Text("Smooth").font(.caption).foregroundStyle(.secondary)
                 Slider(value: Binding(get: { route.smoothing }, set: { v in update { $0.smoothing = v } }),
                        in: ModRoute.smoothingRange)
+                Text(String(format: "%.2f s", route.smoothing)).font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
             }
         }
-        .font(.callout)
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
         .opacity(route.enabled ? 1 : 0.55)
     }
 
-    /// "+25 % · up to +45°": depth as a share of the range, and in the target's units.
+    /// "+25 % · +45°": depth as a share of the range, and in the target's units.
     private var depthText: String {
         let span = param.range.upperBound - param.range.lowerBound
         let amount = route.depth * span
         let unit = param.unit.rawValue
         let units = span >= 20 ? String(format: "%+.0f", amount) : String(format: "%+.2f", amount)
-        return String(format: "%+.0f %%", route.depth * 100) + " · up to " + units + (unit.isEmpty ? "" : " \(unit)")
+        return String(format: "%+.0f%%", route.depth * 100) + " · " + units + (unit.isEmpty ? "" : " \(unit)")
+    }
+}
+
+/// An LFO's Shape, beat Sync, and Rate or division. They belong to the LFO, so every target
+/// in its card moves together.
+private struct LFOSettings: View {
+    let index: Int
+    @EnvironmentObject private var registry: ParameterRegistry
+
+    private var synced: Bool { registry.value(LFOBank.syncID(index)) >= 0.5 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Picker("Shape", selection: registry.binding(for: LFOBank.shapeID(index))) {
+                    ForEach(LFOShape.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                Spacer()
+                Toggle("Sync to beat", isOn: Binding(get: { synced },
+                                                     set: { registry.set(LFOBank.syncID(index), $0 ? 1 : 0) }))
+                    .toggleStyle(.checkbox)
+                    .help("Lock LFO \(index + 1) to the tempo: one cycle per division")
+            }
+            HStack(spacing: 6) {
+                if synced {
+                    Text("Every").foregroundStyle(.secondary)
+                    Picker("Every", selection: registry.binding(for: LFOBank.divisionID(index))) {
+                        ForEach(BeatDivision.choices, id: \.self) { Text($0.label).tag($0.value) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    Spacer()
+                } else {
+                    Text("Rate").foregroundStyle(.secondary)
+                    Slider(value: registry.binding(for: LFOBank.rateID(index)), in: 0.01...10)
+                    Text(String(format: "%.2f Hz", registry.value(LFOBank.rateID(index))))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+/// An LFO's motion (only this small view follows the live stats).
+private struct LiveLFOScope: View {
+    let index: Int
+    @EnvironmentObject private var live: LiveStats
+    @EnvironmentObject private var registry: ParameterRegistry
+
+    var body: some View {
+        LFOScope(shape: LFOShape(rawValue: registry.value(LFOBank.shapeID(index))) ?? .sine,
+                 position: live.stats.lfoCyclePositions[index], value: live.stats.lfos[index],
+                 color: ModGraphView.color(ModSource.lfoSources[index]))
+    }
+}
+
+/// An audio source's live value (level, hits or beat), 0…1.
+private struct LiveSourceMeter: View {
+    let source: ModSource
+    @EnvironmentObject private var live: LiveStats
+
+    var body: some View {
+        let value = source.value(ModInputs(bands: live.stats.bands, lfos: live.stats.lfos, beat: live.stats.tempo.beatPulse))
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.secondary.opacity(0.2))
+                Capsule().fill(ModGraphView.color(source)).frame(width: geo.size.width * CGFloat(min(max(value, 0), 1)))
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -173,55 +291,6 @@ private struct OpenGraphLink: View {
         } label: {
             Label("Open node view", systemImage: "point.3.connected.trianglepath.dotted")
         }
-        .help("Wire bands to parameters with cables (⇧⌘G)")
-    }
-}
-
-/// An LFO route's scope: the LFO as it moves this target (flipped for a negative depth).
-private struct LiveRouteScope: View {
-    let route: ModRoute
-    @EnvironmentObject private var live: LiveStats
-    @EnvironmentObject private var registry: ParameterRegistry
-
-    var body: some View {
-        let i = route.source.lfoIndex ?? 0
-        LFOScope(traces: [LFOTrace(shape: LFOShape(rawValue: registry.value(LFOBank.shapeID(i))) ?? .sine,
-                                   position: live.stats.lfoCyclePositions[i], value: live.stats.lfos[i],
-                                   color: ModGraphView.color(route.source), flipped: route.depth < 0,
-                                   enabled: route.enabled)])
-    }
-}
-
-/// An LFO's Shape and Rate, on the cards of routes that use it. They belong to the LFO, so
-/// every route using the same LFO shows (and changes) the same values.
-private struct LFOSettings: View {
-    let index: Int
-    @EnvironmentObject private var registry: ParameterRegistry
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Picker("Shape", selection: registry.binding(for: LFOBank.shapeID(index))) {
-                ForEach(LFOShape.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
-            }
-            .labelsHidden()
-            .fixedSize()
-            Toggle("Sync", isOn: Binding(get: { registry.value(LFOBank.syncID(index)) >= 0.5 },
-                                         set: { registry.set(LFOBank.syncID(index), $0 ? 1 : 0) }))
-                .toggleStyle(.button)
-                .help("Lock this LFO to the beat: one cycle per division")
-            if registry.value(LFOBank.syncID(index)) >= 0.5 {
-                Picker("Every", selection: registry.binding(for: LFOBank.divisionID(index))) {
-                    ForEach(BeatDivision.choices, id: \.self) { Text($0.label).tag($0.value) }
-                }
-                .labelsHidden()
-                Spacer(minLength: 0)
-            } else {
-                Slider(value: registry.binding(for: LFOBank.rateID(index)), in: 0.01...10)
-                Text(String(format: "%.2f Hz", registry.value(LFOBank.rateID(index))))
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    .frame(width: 56, alignment: .trailing)
-            }
-        }
-        .help("LFO \(index + 1)'s shape and rate, shared by every route that uses LFO \(index + 1)")
+        .help("Wire sources to parameters with cables (⇧⌘G)")
     }
 }
