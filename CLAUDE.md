@@ -62,7 +62,7 @@ Do not start the next phase until the current one is complete and confirmed by t
 `docs/references/` holds screenshots/clips from the owner's two reference videos. The videos have not been analyzed yet; don't invent observations about them. Ask the owner for references before Phase 3 look-development.
 
 ## Status
-- **Current:** Phase 1, Milestone 1.6 (Benchmark + soak), not started. Waiting for the owner to say go.
+- **Current:** Phase 1, Milestone 1.6 (Benchmark + soak): sweep done (`build/benchmark.csv`), 60-minute soak running. **Next:** M1.7 3D particles + parallax, then M1.8 AI depth (see `docs/ARCHITECTURE.md` §10). The owner wants a 3D particle system with parallax, not 2D reconstruction.
 - **Open issues to carry forward:** 4M particles drops video to ~51 fps (stay ≤2M); GPU pass times still vary with GPU clock scaling, so headroom needs a proper method in M1.6 (the status bar no longer shows the misleading command-buffer span as "GPU"); loop seam skipped 1–2 frames in one M1.3 run (held 1–2 in M1.2 runs), not investigated.
 - **Done:** Milestone 1.5 (Output + stats), confirmed by the owner in Resolume on 2026-10-28: live 1080p / 1440p / 4K / Custom switching, alpha output ("light as alpha", premultiplied), Syphon rename, 1-second averaged stats with worst-frame values (GPU = sum of timed passes).
 - **Done:** Milestone 1.4 (Controls + palettes), confirmed by the owner in Resolume on 2026-10-28. Brightness, Contrast, Sampling, Opacity; Clip colors + five Halloween palettes as a swatch grid, Mapping (Brightness / Height / Speed), Color preservation; 27.5 fps option. Also fixed upside-down Syphon output (now published flipped; confirmed upright in Resolume).

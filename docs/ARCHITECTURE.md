@@ -241,6 +241,10 @@ Each milestone is roughly 1–2 Claude Code sessions. Each must build and pass i
 | **1.4 Controls + palettes** | Parameter Registry, right-panel sliders for all video-to-particle controls, basic Halloween palettes | Every slider visibly changes output in real time |
 | **1.5 Output + stats** | Resolution/FPS/name/alpha settings, FPS + GPU/CPU ms + count readouts | Switching to 1080p/1440p/4K works live |
 | **1.6 Benchmark + soak** | Benchmark sweep → CSV, 60-minute stability run | Results in `BENCHMARKS.md`, no drift or leaks |
+| **1.7 3D particles + parallax** | Particles get depth (brightness-as-depth mode), perspective camera with angle / distance / field-of-view / depth-amount parameters (all modulatable, for Phase 2 audio), perspective point sizes, still images (PNG/JPG/HEIC) as a source | A clip and a still image both show clear parallax when the camera parameters move; 4K60 with 1M particles within budget |
+| **1.8 AI depth** | Second depth mode from a monocular depth model (Core ML, Neural Engine), run asynchronously at a lower rate than video; depth map reaches the GPU zero-copy | Faces/objects/background separate into layers on real footage; render thread never waits on the model |
+
+**Owner direction (2026-10-28):** the visual target is a **3D** particle system, videos/images → particles in space, using parallax, not a flat 2D reconstruction. Decisions: depth from both brightness and an AI model, switchable (brightness first); camera motion to be driven by audio in Phase 2, so camera controls are registry parameters (sliders until then). The AI model is a new dependency: confirm the specific model and size with the owner before adding it.
 
 ### Phase 2: Audio engine
 Device selection → FFT + 3 bands + band controls → meters → Parameter Registry routes → mod matrix UI.
@@ -277,7 +281,7 @@ Preset save/load and morphing → randomizer → MIDI learn → adaptive quality
 - **A/B scene fader:** crossfade between two complete parameter states with one slider or MIDI fader.
 - **Panic keys:** blackout, freeze frame, and jump-to-safe-preset.
 - **Person segmentation mask** (Apple Vision) for clean silhouettes in Eerie Silhouette.
-- **Luminance as depth:** extrude particles in Z by brightness, with a slow camera orbit.
+- **Luminance as depth:** extrude particles in Z by brightness, with a slow camera orbit. (Promoted to M1.7 at the owner's request.)
 - **Text/logo emitter** for a DJ name or event logo built from particles.
 - **OSC control** alongside MIDI.
 - **Quality governor log:** records every automatic quality drop with timestamps, so you can tune after a show.
