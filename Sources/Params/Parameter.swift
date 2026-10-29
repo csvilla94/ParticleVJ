@@ -295,9 +295,10 @@ extension Parameter {
         Parameter(.cloudTurbulenceSpeed, name: "Turbulence speed", range: 0...2, default: 0.2, modulatable: true),
         Parameter(.depthSmoothing, name: "AI smoothing", range: 0...1, default: 0.15, unit: .seconds,
                   modulatable: true),
-        // Camera: all modulatable so Phase 2 audio can drive them. Defaults are angled so the
-        // depth reads; yaw 0, pitch 0, distance 1 gives the flat, frame-filling view.
-        Parameter(.cameraYaw, name: "Angle", range: -90...90, default: 25, unit: .degrees, modulatable: true),
+        // Camera: all modulatable so audio can drive them. Angle defaults to 0° (owner, 2026-10-29),
+        // tilted slightly so the depth still reads; yaw 0, pitch 0, distance 1 is the flat,
+        // frame-filling view.
+        Parameter(.cameraYaw, name: "Angle", range: -90...90, default: 0, unit: .degrees, modulatable: true),
         Parameter(.cameraPitch, name: "Tilt", range: -60...60, default: 10, unit: .degrees, modulatable: true),
         Parameter(.cameraDistance, name: "Distance", range: 0.3...3, default: 1.1, modulatable: true),
         Parameter(.cameraFOV, name: "Field of view", range: 15...100, default: 40, unit: .degrees,
