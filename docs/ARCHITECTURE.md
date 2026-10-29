@@ -300,6 +300,12 @@ Original list: curl-noise turbulence → disintegration → trails → bloom →
 | **3.3 Post FX** | Bloom (threshold, intensity, radius; half-res mip chain), tilt-shift (band position, width, blur), film grain (amount, size), background color, and the source image through an animated noise mask (amount, scale, speed) | Each effect visibly changes the output and can be switched off at no cost; total post ≤ 2 ms at 4K |
 | **3.4 Lit cubes + cone light** | Sprite shape "Cube": each particle drawn as a small shaded box (impostor quad with box normals, so 1M stays affordable), Phong shading from a spot / cone light (position, angle, soft roll-off into darkness so the cloud's edges vanish), plus an auto-rotate (turntable) speed | Cubes read as 3D with light falloff at the edges; the turntable works; measure the cost at 1M / 4K and lower the default count if needed |
 
+**Living cloud (M3.1), as built:** "Living cloud" toggle with Life (0.3–10 s), Life variance, Fade in / out (fraction of life), Turbulence (drift speed, frame heights per second), Turbulence size (TD's period: 1 / frequency), and Turbulence speed (how fast the field evolves). Everything except the toggle is modulatable.
+- **Simulate:** each particle keeps its birth time in `posLife.w`. At the end of its life (length varies by seed and birth) it's reborn at a fresh random point inside its own grid cell, so coverage stays stratified and no fixed pattern forms. When the cloud is switched on (or after any long gap), births are spread over one life so particles don't all appear at once.
+- **Drift:** an offset from the live target (`velSeed.xyz`; the spring is off), so depth waves, AI depth and video motion still show under it. The offset follows a 2D curl-noise field (analytic-derivative value noise) plus a gentle depth noise.
+- **Fade:** the renderer computes it (`Shaders/ParticleMath.h`) and scales the particle's weight as well as its color, so fading particles thin the image instead of darkening it (the threshold mask still darkens).
+- Off, the spring path is untouched (today's look). Captures: `docs/screenshots/m3.1-cloud-front.png` (defaults, straight on) and `m3.1-cloud-angle-turbulence008.png` (default angle, Turbulence 0.08: the image dissolves into swirling smoke). Cost: `docs/BENCHMARKS.md` § M3.1.
+
 Still later or on request: disintegration, optical flow, density-follows-light, emitters, the Halloween preset pack.
 
 ### Phase 4: Performance and workflow

@@ -24,6 +24,13 @@ struct ParticleSettings {
     var depthNoiseScale: Float
     var depthNoiseSpeed: Float
     var camera: ParticleCamera
+    var cloudEnabled: Bool
+    var cloudLife: Float
+    var cloudVariance: Float
+    var cloudFade: Float
+    var turbulence: Float
+    var turbulenceSize: Float
+    var turbulenceSpeed: Float
 
     init(_ snapshot: ParamSnapshot) {
         requestedCount = Int(snapshot[.particleCount])
@@ -50,6 +57,13 @@ struct ParticleSettings {
         camera = ParticleCamera(yawDegrees: snapshot[.cameraYaw], pitchDegrees: snapshot[.cameraPitch],
                                 distance: snapshot[.cameraDistance], fovDegrees: snapshot[.cameraFOV],
                                 panX: snapshot[.cameraPanX], panY: snapshot[.cameraPanY])
+        cloudEnabled = snapshot.bool(.cloudEnabled)
+        cloudLife = snapshot[.cloudLife]
+        cloudVariance = snapshot[.cloudVariance]
+        cloudFade = snapshot[.cloudFade]
+        turbulence = snapshot[.cloudTurbulence]
+        turbulenceSize = snapshot[.cloudTurbulenceSize]
+        turbulenceSpeed = snapshot[.cloudTurbulenceSpeed]
     }
 }
 
@@ -181,6 +195,13 @@ final class ParticleSystem {
         u.depthSource = aiDepth ? DepthSourceAI.rawValue : DepthSourceBrightness.rawValue
         // Sprite size is pointSize at the fit distance and scales with 1 / view depth.
         u.fitDistance = settings.camera.fitDistance
+        u.cloudEnabled = settings.cloudEnabled ? 1 : 0
+        u.cloudLife = settings.cloudLife
+        u.cloudVariance = settings.cloudVariance
+        u.cloudFade = settings.cloudFade
+        u.turbulence = settings.turbulence
+        u.turbulenceFrequency = 1 / max(settings.turbulenceSize, 0.001)
+        u.turbulenceSpeed = settings.turbulenceSpeed
         u.viewProjection = settings.camera.viewProjection(aspect: outputSize.x / max(outputSize.y, 1))
 
         memcpy(uniformBuffers[slot].contents(), &u, MemoryLayout<ParticleUniforms>.stride)

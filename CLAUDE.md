@@ -33,7 +33,9 @@ xcodebuild -project ParticleVJ.xcodeproj -scheme ParticleVJ -configuration Debug
 - `--set id=value` (repeatable) starts the app with parameter values, e.g. `open -a ParticleVJ photo.heic --args --set depth.source=1 --set camera.yaw=50`.
 - `PVJ_DEPTH_DUMP=/path/depth-#.png` saves the first AI depth map of each source as a PNG (white = near).
 - `PVJ_STATS_LOG` CSVs include the depth pass time, depth maps per second and model time, the audio RMS / peak in dBFS, and per band level, dB and transient hits per second.
-- `--audio system|none|<device UID>` starts listening to that input (not remembered). BlackHole's UID is `BlackHole16ch_UID`.
+- `--audio system|none|<device UID>` starts listening to that input (not remembered).
+- `--syphon-name "Name"` publishes under another name (a test instance next to a running copy; capture it with `build/syphon-probe 5 --name Name --save f.png`).
+- `--benchmark out.csv --benchmark-quick --set cloud.enabled=1`: 4K-only sweep with parameter overrides. BlackHole's UID is `BlackHole16ch_UID`.
 - `PVJ_VIDEO_DIAG=1` (e.g. `open --env PVJ_VIDEO_DIAG=1 --stderr build/app.err -a ParticleVJ clip.mov`) makes the app log, every 5 s, how many stamped frames it showed, repeated, or skipped. This is the reliable smoothness check; the probe can't tell skips from its own read timing at 60 fps.
 
 ## Hard rules
@@ -67,7 +69,7 @@ Do not start the next phase until the current one is complete and confirmed by t
 `docs/references/` holds screenshots/clips from the owner's two reference videos. The videos have not been analyzed yet; don't invent observations about them. Ask the owner for references before Phase 3 look-development.
 
 ## Status
-- **Current:** Phase 3 planned from references 2 and 3 (owner picked: living cloud, feedback trails, post FX, lit cubes; `docs/ARCHITECTURE.md` §10); waiting for the owner's go-ahead to start M3.1. Mouse camera on the preview remapped to reference 2 (left rotate, right pan, middle / scroll zoom, H home; owner's choice).
+- **Current:** Milestone 3.1 (Living cloud), implemented, waiting for the owner to check it in Resolume. "Living cloud" toggle (off by default) + Life, Life variance, Fade, Turbulence, Turbulence size, Turbulence speed (all modulatable): particles are born on their image cell, drift on 2D curl noise, fade by weight, and are reborn. 1M at 4K within budget with the cloud on (≈ +1.3 ms, measured while sharing the GPU). 70/70 tests. Also: `--benchmark-quick`, `--set` applies to benchmarks, `--syphon-name` launch option. Mouse camera remapped to reference 2 earlier today.
 - **Done:** Milestone 2.3 (Modulation), confirmed by the owner on 2026-10-29 ("awesome"), together with presets and the Modulation Graph: routes {Low/Mid/High level or hits → any modulatable parameter, depth ±, Lin/Exp/Log/S, smoothing, on/off}, summed per target, clamped, applied once per frame to the snapshot; list + node view; remembered between launches.
 - **Also added (owner request, 2026-10-29):** Modulation Graph window (⇧⌘G): band follower nodes → parameter nodes, drag cables to connect, depth pills (drag / click to edit). Same routes as the list. Drag-to-connect not yet tried by the owner. 61/61 tests.
 - **Also added (owner request, 2026-10-29):** presets (save / load / update / rename / delete, ⌘S, ⌘[ ⌘]), JSON files in `~/Library/Application Support/ParticleVJ/Presets/`, looks + modes + audio + routes, not rig settings. 60/60 tests. Not yet tried by the owner.

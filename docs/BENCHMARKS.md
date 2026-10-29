@@ -241,3 +241,19 @@ GPU would be faster, but takes GPU time from Resolume; the Neural Engine keeps t
 
 ### Visual check
 `docs/screenshots/m1.8-owl-brightness-vs-ai.png`: the same photo, camera at 50°, Depth 0.5, no waves. Brightness (left) scatters the owl into a cloud; AI (right) holds it as a solid head with the beak forward and the background behind. `m1.8-owl-depth-map.png` is the model's map for that photo (white = near).
+
+## M3.1 Living cloud
+
+Quick 4K sweep (`--benchmark-quick`, 3 px sprites, uncapped) with the cloud off and on at its defaults. Measured on 2026-10-29 **while the owner's own ParticleVJ was running at 4K 60 on the same GPU**, so absolute times read higher than in M1.6 to M1.8. Compare off with on: the two runs were back to back. Files: `docs/benchmarks/m3.1-quick-cloud-off.csv`, `m3.1-quick-cloud-on.csv`.
+
+| Particles | work off (ms) | work on (ms) | sim off → on | draw off → on |
+|---|---|---|---|---|
+| 250k | 2.11 | 2.73 | 0.08 → 0.16 | 0.63 → 1.23 |
+| 500k | 2.98 | 4.23 | 0.17 → 0.31 | 1.20 → 2.16 |
+| 1M | 5.30 | 6.58 | 0.56 → 0.69 | 2.74 → 3.67 |
+| 2M | 8.91 | 12.30 | 1.30 → 1.48 | 4.88 → 7.33 |
+
+- The simulation itself adds little (+0.13 ms at 1M). The cost is in drawing: drifting particles lose some screen-space order, so blending is less cache-friendly.
+- A first version used a full 3D curl field. Its depth component pushed particles toward and away from the camera, clumping them on screen, and drawing cost about 2.5× (1.5 → 3.8 ms at 1M). The shipped field is a 2D curl in the picture plane (divergence-free on screen, so no clumping) plus gentle depth noise: about 1.4×.
+- With the cloud on but Turbulence 0, cost matches the cloud off.
+- **1M at 4K stays within the 12 ms budget with the cloud on**, even sharing the GPU. 2M with the cloud on is at the limit.

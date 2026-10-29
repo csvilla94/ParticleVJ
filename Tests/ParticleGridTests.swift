@@ -62,3 +62,33 @@ final class PaletteTests: XCTestCase {
                           "picking a palette should show it without touching other controls")
     }
 }
+
+final class LivingCloudSettingsTests: XCTestCase {
+    func testCloudIsOffByDefaultAndSettingsReadTheSnapshot() {
+        XCTAssertFalse(ParticleSettings(ParamSnapshot.defaults()).cloudEnabled, "default look unchanged")
+        let s = ParticleSettings(ParamSnapshot.defaults(overriding: [
+            .cloudEnabled: 1, .cloudLife: 2, .cloudVariance: 0.5, .cloudFade: 0.1,
+            .cloudTurbulence: 0.05, .cloudTurbulenceSize: 0.25, .cloudTurbulenceSpeed: 1,
+        ]))
+        XCTAssertTrue(s.cloudEnabled)
+        XCTAssertEqual(s.cloudLife, 2)
+        XCTAssertEqual(s.cloudVariance, 0.5)
+        XCTAssertEqual(s.cloudFade, 0.1)
+        XCTAssertEqual(s.turbulence, 0.05)
+        XCTAssertEqual(s.turbulenceSize, 0.25)
+        XCTAssertEqual(s.turbulenceSpeed, 1)
+    }
+
+    func testCloudControlsAreAudioTargets() {
+        for id in [ParamID.cloudLife, .cloudTurbulence, .cloudTurbulenceSize, .cloudTurbulenceSpeed] {
+            XCTAssertTrue(ParameterRegistry.definition(id).modulatable, id.rawValue)
+        }
+        XCTAssertFalse(ParameterRegistry.definition(.cloudEnabled).modulatable)
+    }
+
+    func testUniformLayoutStaysAligned() {
+        // ParticleUniforms is shared with Metal; its size must stay a multiple of 16 (float4x4).
+        XCTAssertEqual(MemoryLayout<ParticleUniforms>.stride % 16, 0)
+        XCTAssertEqual(MemoryLayout<Particle>.stride, 48)
+    }
+}

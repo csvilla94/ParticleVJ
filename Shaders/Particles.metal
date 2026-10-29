@@ -1,16 +1,8 @@
 #include <metal_stdlib>
 #include "ShaderTypes.h"
+#include "ParticleMath.h"
 
 using namespace metal;
-
-// PCG hash: cheap, well-distributed per-particle randomness.
-static uint pcgHash(uint v) {
-    uint state = v * 747796405u + 2891336453u;
-    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-}
-
-static float rand01(uint v) { return float(pcgHash(v)) * (1.0 / 4294967296.0); }
 
 // Smooth 3D value noise in -1..1 (hash corners, quintic fade). Cheap per particle; used for
 // the animated depth waves.
@@ -30,6 +22,52 @@ static float valueNoise(float3 p) {
     return mix(mix(x00, x10, w.y), mix(x01, x11, w.y), w.z);
 }
 
+// Value noise with its analytic gradient: (value, d/dx, d/dy, d/dz). Same corners and fade as
+// valueNoise, so one evaluation gives what curl noise needs.
+static float4 valueNoiseD(float3 p) {
+    int3 i = int3(floor(p));
+    float3 f = fract(p);
+    float3 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float3 dw = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    float a = hash3(i);
+    float b = hash3(i + int3(1, 0, 0));
+    float c = hash3(i + int3(0, 1, 0));
+    float d = hash3(i + int3(1, 1, 0));
+    float e = hash3(i + int3(0, 0, 1));
+    float g = hash3(i + int3(1, 0, 1));
+    float h = hash3(i + int3(0, 1, 1));
+    float k = hash3(i + int3(1, 1, 1));
+    float k0 = a, k1 = b - a, k2 = c - a, k3 = e - a;
+    float k4 = a - b - c + d, k5 = a - c - e + h, k6 = a - b - e + g, k7 = -a + b + c - d + e - g - h + k;
+    float v = k0 + k1 * w.x + k2 * w.y + k3 * w.z + k4 * w.x * w.y + k5 * w.y * w.z + k6 * w.z * w.x
+            + k7 * w.x * w.y * w.z;
+    float3 grad = dw * float3(k1 + k4 * w.y + k6 * w.z + k7 * w.y * w.z,
+                              k2 + k5 * w.z + k4 * w.x + k7 * w.z * w.x,
+                              k3 + k6 * w.x + k5 * w.y + k7 * w.x * w.y);
+    return float4(v, grad);
+}
+
+// Turbulence. Sideways it's the 2D curl of a noise field: divergence-free in the picture
+// plane, so particles swirl and stream without bunching up on screen (a full 3D curl pushed
+// them toward and away from the camera, which clumped them in screen space and doubled the
+// draw cost at 1M). Depth gets its own gentler noise. Roughly unit magnitude.
+static float3 curlNoise(float3 p) {
+    float4 n = valueNoiseD(p);
+    float depth = valueNoiseD(p + float3(31.4, 47.2, 12.9)).x;
+    return float3(n.z, -n.y, depth * 0.5) * 0.5;
+}
+
+// A fresh home inside particle `id`'s grid cell (living cloud rebirths), so births don't land
+// on the same points every life.
+static float2 cellHome(uint id, uint generation, constant ParticleUniforms &u) {
+    uint col = id % u.columns;
+    uint row = id / u.columns;
+    uint h = pcgHash(id ^ (generation * 0x9E3779B9u));
+    float2 jitter = 0.25 + 0.5 * float2(rand01(h), rand01(h ^ 0x68E31DA4u));
+    float2 cell = (float2(col, row) + jitter) / float2(u.columns, u.rows);
+    return u.homeRect.xy + cell * u.homeRect.zw;
+}
+
 // Places particles on a jittered stratified grid over homeRect (no visible grid lines),
 // at rest at home. Run when the count or the video area changes.
 kernel void initParticles(device Particle *particles [[buffer(BufferIndexParticles)]],
@@ -45,7 +83,8 @@ kernel void initParticles(device Particle *particles [[buffer(BufferIndexParticl
     float2 home = u.homeRect.xy + cell * u.homeRect.zw;
 
     Particle p;
-    p.posLife = float4(home, 0.0, 1.0);
+    // Birth time far in the past: the living cloud staggers it on its first frame.
+    p.posLife = float4(home, 0.0, -1.0e6);
     p.velSeed = float4(0.0, 0.0, 0.0, rand01(id ^ 0x9E3779B9u));
     p.home = home;
     p.color = half4(0.0h);
@@ -106,12 +145,37 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
     }
     float targetZ = (baseDepth + u.depthNoise * n) * u.depthAmount;
 
-    // Damped spring toward the target (semi-implicit Euler), in 3D.
     float3 pos = p.posLife.xyz;
     float3 vel = p.velSeed.xyz;
     float3 target3 = float3(target, targetZ);
-    vel += (u.stiffness * (target3 - pos) - u.damping * vel) * u.dt;
-    pos += vel * u.dt;
+    if (u.cloudEnabled) {
+        // Living cloud. Each life has its own length (seed + birth time pick the variance).
+        float birth = p.posLife.w;
+        float life = cloudLifeLength(id, birth, u);
+        float age = u.time - birth;
+        if (age >= life || age < 0.0) {
+            // Reborn on the image. After a long gap (first frame, cloud just switched on, or the
+            // clock reset) births are spread over a life so they don't all happen at once.
+            bool stale = age > life * 2.0 || age < 0.0;
+            birth = stale ? u.time - rand01(pcgHash(id * 3u + 7u) ^ as_type<uint>(u.time)) * life : u.time;
+            p.home = cellHome(id, as_type<uint>(birth), u);
+            p.posLife.w = birth;
+            vel = float3(0.0);   // drift offset restarts at the image
+            // The new home's color is sampled from the next frame (this one is invisible anyway).
+        }
+        // Drift: an offset from the live target (so depth waves, AI depth and video motion
+        // still show through), carried along the curl-noise field.
+        float3 at = float3((target.x + vel.x) * aspect, target.y + vel.y, targetZ + vel.z);
+        float3 flow = curlNoise(at * u.turbulenceFrequency + float3(0.0, 0.0, u.time * u.turbulenceSpeed));
+        // Field is y-up in output heights; offsets are output UV (x across, y down) and heights.
+        vel += float3(flow.x / aspect, -flow.y, flow.z) * (u.turbulence * u.dt);
+        pos = target3 + vel;
+        // The fade in / out is applied when drawing (ParticleMath.h cloudFade).
+    } else {
+        // Damped spring toward the target (semi-implicit Euler), in 3D.
+        vel += (u.stiffness * (target3 - pos) - u.damping * vel) * u.dt;
+        pos += vel * u.dt;
+    }
 
     // Palette: a 256-wide gradient row, indexed by luminance, height or speed, blended
     // with the source color by Color preservation.

@@ -22,8 +22,12 @@ final class BenchmarkRunner {
     static let sizes: [(Int, Int)] = [(1920, 1080), (2560, 1440), (3840, 2160)]
     static let spriteSizes: [Float] = [1, 3, 8]
 
+    /// `--benchmark-quick`: 4K only, 3 px sprites (for comparing a feature on / off).
     static var allConfigs: [Config] {
-        sizes.flatMap { size in
+        if CommandLine.arguments.contains("--benchmark-quick") {
+            return counts.map { Config(count: $0, width: 3840, height: 2160, size: 3) }
+        }
+        return sizes.flatMap { size in
             spriteSizes.flatMap { sprite in
                 counts.map { Config(count: $0, width: size.0, height: size.1, size: sprite) }
             }
@@ -68,7 +72,11 @@ final class BenchmarkRunner {
         let inFlight = DispatchSemaphore(value: RenderLoop.framesInFlight)
         let clockStart = FrameClock.now()
 
-        var csv = "# ParticleVJ benchmark, \(Date()), uncapped GPU-bound, test signal source, no Syphon client, no preview\n"
+        let overrides = CommandLine.arguments.enumerated()
+            .filter { $0.element == "--set" && $0.offset + 1 < CommandLine.arguments.count }
+            .map { CommandLine.arguments[$0.offset + 1] }.joined(separator: " ")
+        var csv = "# ParticleVJ benchmark, \(Date()), uncapped GPU-bound, test signal source, no Syphon client, no preview"
+            + (overrides.isEmpty ? "" : ", set: \(overrides)") + "\n"
         csv += "particles,width,height,sprite_px,fps,frame_ms,work_ms,work_max_ms,source_ms,mips_ms,sim_ms,draw_ms,tonemap_ms,within_12ms\n"
 
         var slot = 0
@@ -77,9 +85,10 @@ final class BenchmarkRunner {
             progress("Benchmark \(n + 1)/\(configs.count): \(config.count.formatted()) particles, "
                      + "\(config.width)×\(config.height), \(Int(config.size)) px")
             try renderer.resize(width: config.width, height: config.height)
-            let snapshot = ParamSnapshot.defaults(overriding: [
+            // `--set id=value` launch arguments apply too (e.g. cloud.enabled=1).
+            let snapshot = ParamSnapshot.defaults(overriding: AppState.launchOverrides().merging([
                 .particleCount: Float(config.count), .particleSize: config.size,
-            ])
+            ]) { _, sweep in sweep })
             let settings = ParticleSettings(snapshot)
 
             /// Encodes frames back to back until `seconds` pass; returns frames and particles.

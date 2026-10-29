@@ -21,7 +21,12 @@ final class AppState: ObservableObject {
     @Published private(set) var startupError: String?
     /// The name Resolume lists under Sources → Syphon. Text, so it's an output setting
     /// rather than a registry parameter.
-    @Published private(set) var syphonName = AppState.defaultSyphonName
+    /// `--syphon-name "Name"` sets it at launch (scripted tests next to a running copy).
+    @Published private(set) var syphonName: String = {
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--syphon-name"), i + 1 < args.count { return args[i + 1] }
+        return AppState.defaultSyphonName
+    }()
 
     private(set) var renderLoop: RenderLoop?
     private var benchmark: BenchmarkRunner?
@@ -81,15 +86,22 @@ final class AppState: ObservableObject {
     /// `--set depth.source=1 --set camera.yaw=0 …`: start with these parameter values
     /// (for scripted tests). They go through the registry like any control.
     private static func applyLaunchSettings(to registry: ParameterRegistry) {
+        for (id, value) in launchOverrides() { registry.set(id, value) }
+    }
+
+    /// The `--set id=value` launch arguments (also used by the benchmark).
+    nonisolated static func launchOverrides() -> [ParamID: Float] {
         let args = CommandLine.arguments
+        var overrides: [ParamID: Float] = [:]
         for (i, arg) in args.enumerated() where arg == "--set" && i + 1 < args.count {
             let parts = args[i + 1].split(separator: "=", maxSplits: 1).map(String.init)
             guard parts.count == 2, let id = ParamID(rawValue: parts[0]), let value = Float(parts[1]) else {
                 FileHandle.standardError.write(Data("Ignoring --set \(args[i + 1])\n".utf8))
                 continue
             }
-            registry.set(id, value)
+            overrides[id] = value
         }
+        return overrides
     }
 
     private func startBenchmark(gpu: GPUContext, output: URL) {

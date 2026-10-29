@@ -9,6 +9,7 @@ struct ParamPanel: View {
     /// Sections shown here; `video.*` parameters live in the source panel.
     static let groups: [(id: String, title: String)] = [
         ("particles", "Particles"),
+        ("cloud", "Living cloud"),
         ("depth", "Depth (3D)"),
         ("camera", "Camera"),
         ("color", "Color"),
@@ -80,6 +81,8 @@ struct ParamPanel: View {
         switch id {
         case .colorMapping, .colorPreservation: return registry.value(.colorPalette) >= 0.5
         case .depthSmoothing: return registry.value(.depthSource) == Float(DepthSourceAI.rawValue)
+        case .cloudLife, .cloudVariance, .cloudFade, .cloudTurbulence, .cloudTurbulenceSize, .cloudTurbulenceSpeed:
+            return registry.value(.cloudEnabled) >= 0.5
         default: return true
         }
     }

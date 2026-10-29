@@ -34,8 +34,9 @@ typedef struct {
 /// One particle, 48 bytes. Lives only in a GPU-private buffer; the CPU never reads it.
 typedef struct {
     vector_float4 posLife;   // xy position in output UV (y down), z depth (toward the camera, in
-                             // output heights), w = life / bind factor
-    vector_float4 velSeed;   // xyz velocity per second, w = random seed 0..1
+                             // output heights), w = birth time in seconds (living cloud)
+    vector_float4 velSeed;   // xyz: velocity per second (spring mode) or drift offset from the
+                             // target (living cloud: x, y in output UV, z in heights); w = seed 0..1
     vector_float2 home;      // home position in output UV, on the stratified grid
 #ifdef __METAL_VERSION__
     half4 color;             // linear RGB from the source, a = visibility
@@ -82,7 +83,16 @@ typedef struct {
     float depthNoiseSpeed;     // noise drift through time
     float fitDistance;         // camera distance at which the plane exactly fills the view
     PVUInt depthSource;        // DepthSource; AI only when a depth map is bound
-    float _pad2[2];
+    // Living cloud (M3.1, reference 2): particles are born on their image point, drift with
+    // curl-noise turbulence, fade, and are reborn.
+    PVUInt cloudEnabled;       // 0 = spring mode (M1.x look)
+    float cloudLife;           // mean life, seconds
+    float cloudVariance;       // 0..1: life varies by ± this fraction
+    float cloudFade;           // fraction of life spent fading in, and again fading out
+    float turbulence;          // drift speed, output heights per second
+    float turbulenceFrequency; // 1 / turbulence size (output heights)
+    float turbulenceSpeed;     // how fast the field itself evolves
+    float _pad3[3];
 } ParticleUniforms;
 
 /// Where particle depth comes from (M1.8).

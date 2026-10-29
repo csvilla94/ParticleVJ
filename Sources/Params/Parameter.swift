@@ -43,6 +43,13 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case audioGain = "audio.gain"
     case cameraLFODepth = "camera.lfoDepth"
     case cameraPanX = "camera.panX"
+    case cloudEnabled = "cloud.enabled"
+    case cloudLife = "cloud.life"
+    case cloudVariance = "cloud.variance"
+    case cloudFade = "cloud.fade"
+    case cloudTurbulence = "cloud.turbulence"
+    case cloudTurbulenceSize = "cloud.turbulenceSize"
+    case cloudTurbulenceSpeed = "cloud.turbulenceSpeed"
     case cameraPanY = "camera.panY"
     case cameraLFORate = "camera.lfoRate"
     case cameraLFOShape = "camera.lfoShape"
@@ -267,6 +274,16 @@ extension Parameter {
         Parameter(.depthNoise, name: "Wave amount", range: 0...1, default: 0.3, modulatable: true),
         Parameter(.depthNoiseScale, name: "Wave scale", range: 0.5...20, default: 3, modulatable: true),
         Parameter(.depthNoiseSpeed, name: "Wave speed", range: 0...3, default: 0.3, modulatable: true),
+        // Living cloud (M3.1, reference 2): particles are born on the image, drift on curl-noise
+        // turbulence, fade and are reborn, so the picture shimmers and breathes. Size is TD's
+        // "period": small = fine fuzz, large = broad swirls. Off = the spring look.
+        Parameter(.cloudEnabled, name: "Living cloud", range: 0...1, default: 0, modulatable: false, kind: .toggle),
+        Parameter(.cloudLife, name: "Life", range: 0.3...10, default: 3, unit: .seconds, modulatable: true),
+        Parameter(.cloudVariance, name: "Life variance", range: 0...1, default: 0.6, modulatable: true),
+        Parameter(.cloudFade, name: "Fade in / out", range: 0.02...0.5, default: 0.25, modulatable: true),
+        Parameter(.cloudTurbulence, name: "Turbulence", range: 0...0.3, default: 0.03, modulatable: true),
+        Parameter(.cloudTurbulenceSize, name: "Turbulence size", range: 0.02...1, default: 0.12, modulatable: true),
+        Parameter(.cloudTurbulenceSpeed, name: "Turbulence speed", range: 0...2, default: 0.2, modulatable: true),
         Parameter(.depthSmoothing, name: "AI smoothing", range: 0...1, default: 0.15, unit: .seconds,
                   modulatable: true),
         // Camera: all modulatable so Phase 2 audio can drive them. Defaults are angled so the
