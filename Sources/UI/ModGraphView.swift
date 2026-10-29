@@ -10,6 +10,12 @@ struct ModGraphView: View {
 
     var body: some View { ModGraphContent(stats: live.stats) }
 
+    /// Cable / port color: the band's, or one per LFO.
+    static func color(_ source: ModSource) -> Color {
+        if let band = source.band { return color(band) }
+        return [Color.purple, .pink, .indigo, .mint][source.lfoIndex ?? 0]
+    }
+
     static func color(_ band: AudioBand) -> Color {
         switch band {
         case .low: return .orange
@@ -40,6 +46,8 @@ struct ModGraphContent: View {
         static let sourceWidth: CGFloat = 180
         static let sourceHeight: CGFloat = 76
         static let sourceGap: CGFloat = 18
+        static let lfoHeight: CGFloat = 64
+        static let lfoGap: CGFloat = 10
         static let paramWidth: CGFloat = 230
         static let paramHeight: CGFloat = 54
         static let paramGap: CGFloat = 10
@@ -84,7 +92,7 @@ struct ModGraphContent: View {
     }
 
     private var contentHeight: CGFloat {
-        let sources = Layout.top * 2 + 3 * Layout.sourceHeight + 2 * Layout.sourceGap
+        let sources = lfoTop + CGFloat(LFOBank.count) * (Layout.lfoHeight + Layout.lfoGap) + Layout.top
         let params = Layout.top * 2 + CGFloat(parameterNodes.count + 1) * (Layout.paramHeight + Layout.paramGap)
         return max(sources, params)
     }
@@ -93,7 +101,7 @@ struct ModGraphContent: View {
 
     private var toolbar: some View {
         HStack(spacing: 12) {
-            Text("Drag from a band's level or hits onto a parameter. Drag a cable's pill up or down for depth; click it for more.")
+            Text("Drag from a band's level or hits, or an LFO, onto a parameter. Drag a cable's pill up or down for depth; click it for more.")
                 .font(.caption).foregroundStyle(.secondary)
                 .lineLimit(2)
             Spacer()
@@ -129,10 +137,21 @@ struct ModGraphContent: View {
         CGPoint(x: Layout.margin, y: Layout.top + CGFloat(band.rawValue) * (Layout.sourceHeight + Layout.sourceGap))
     }
 
-    /// Output port centers: level, then hits.
+    /// LFO nodes sit under the three band nodes.
+    private var lfoTop: CGFloat { Layout.top + 3 * (Layout.sourceHeight + Layout.sourceGap) + 6 }
+
+    private func lfoOrigin(_ i: Int) -> CGPoint {
+        CGPoint(x: Layout.margin, y: lfoTop + CGFloat(i) * (Layout.lfoHeight + Layout.lfoGap))
+    }
+
+    /// Output port centers: a band's level, then hits; an LFO's single output.
     private func outputPort(_ source: ModSource) -> CGPoint {
-        let o = sourceOrigin(source.band)
-        return CGPoint(x: o.x + Layout.sourceWidth, y: o.y + (source.isHit ? 57 : 38))
+        if let band = source.band {
+            let o = sourceOrigin(band)
+            return CGPoint(x: o.x + Layout.sourceWidth, y: o.y + (source.isHit ? 57 : 38))
+        }
+        let o = lfoOrigin(source.lfoIndex ?? 0)
+        return CGPoint(x: o.x + Layout.sourceWidth, y: o.y + Layout.lfoHeight / 2)
     }
 
     private func paramOrigin(_ index: Int, width: CGFloat) -> CGPoint {
@@ -174,11 +193,13 @@ struct ModGraphContent: View {
     }
 
     private static func color(_ band: AudioBand) -> Color { ModGraphView.color(band) }
+    private static func color(_ source: ModSource) -> Color { ModGraphView.color(source) }
 
     // MARK: Graph
 
     private func graph(width: CGFloat) -> some View {
         let bands = stats.bands
+        let inputs = ModInputs(bands: bands, lfos: stats.lfos)
         // Pills sit toward the parameter end, where cables have separated (in the middle they
         // all cross). Cables into the same parameter stagger their pills along the cable.
         var seen: [ParamID: Int] = [:]
@@ -194,8 +215,8 @@ struct ModGraphContent: View {
             Canvas { context, _ in
                 for route in modMatrix.routes {
                     guard let end = inputPort(route.target, width: width) else { continue }
-                    let signal = CGFloat(route.enabled ? route.source.value(bands) : 0)
-                    let color = Self.color(route.source.band)
+                    let signal = CGFloat(route.enabled ? abs(route.source.value(inputs)) : 0)
+                    let color = Self.color(route.source)
                     let path = Self.cable(from: outputPort(route.source), to: end)
                     let selectedRoute = route.id == selected
                     context.stroke(path, with: .color(color.opacity(route.enabled ? 0.35 + 0.65 * signal : 0.25)),
@@ -205,7 +226,7 @@ struct ModGraphContent: View {
                 if let dragging {
                     let end = hoverTarget.flatMap { inputPort($0, width: width) } ?? dragging.point
                     context.stroke(Self.cable(from: outputPort(dragging.source), to: end),
-                                   with: .color(Self.color(dragging.source.band)),
+                                   with: .color(Self.color(dragging.source)),
                                    style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [6, 4]))
                 }
             }
@@ -216,25 +237,18 @@ struct ModGraphContent: View {
                 SourceNode(band: band, bands: bands, width: Layout.sourceWidth, height: Layout.sourceHeight)
                     .offset(x: sourceOrigin(band).x, y: sourceOrigin(band).y)
                 ForEach([ModSource.level(band), ModSource.hits(band)], id: \.self) { source in
-                    port(color: Self.color(band), filled: modMatrix.routes.contains { $0.source == source })
-                        .offset(x: outputPort(source).x - Layout.port / 2, y: outputPort(source).y - Layout.port / 2)
-                        .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("graph"))
-                            .onChanged { v in
-                                dragging = (source, v.location)
-                                hoverTarget = parameter(at: v.location, width: width)
-                            }
-                            .onEnded { v in
-                                if let target = parameter(at: v.location, width: width) {
-                                    let route = ModRoute(source: source, target: target)
-                                    modMatrix.add(route)
-                                    selected = route.id
-                                }
-                                dragging = nil
-                                hoverTarget = nil
-                            })
-                        .help("Drag onto a parameter to modulate it with \(source.label.lowercased())")
-                        .accessibilityLabel("\(source.label) output")
+                    sourcePort(source, width: width)
                 }
+            }
+
+            ForEach(0..<LFOBank.count, id: \.self) { i in
+                let source = ModSource.lfoSources[i]
+                LFONode(index: i, value: stats.lfos[i], position: stats.lfoCyclePositions[i],
+                        shape: LFOShape(rawValue: registry.value(LFOBank.shapeID(i))) ?? .sine,
+                        rate: registry.value(LFOBank.rateID(i)), color: Self.color(source),
+                        width: Layout.sourceWidth, height: Layout.lfoHeight)
+                    .offset(x: lfoOrigin(i).x, y: lfoOrigin(i).y)
+                sourcePort(source, width: width)
             }
 
             ForEach(Array(parameterNodes.enumerated()), id: \.element) { i, id in
@@ -275,6 +289,28 @@ struct ModGraphContent: View {
         }
         .coordinateSpace(name: "graph")
         .frame(width: width, height: contentHeight, alignment: .topLeading)
+    }
+
+    /// An output port you drag from to wire `source` to a parameter.
+    private func sourcePort(_ source: ModSource, width: CGFloat) -> some View {
+        port(color: Self.color(source), filled: modMatrix.routes.contains { $0.source == source })
+            .offset(x: outputPort(source).x - Layout.port / 2, y: outputPort(source).y - Layout.port / 2)
+            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named("graph"))
+                .onChanged { v in
+                    dragging = (source, v.location)
+                    hoverTarget = parameter(at: v.location, width: width)
+                }
+                .onEnded { v in
+                    if let target = parameter(at: v.location, width: width) {
+                        let route = ModRoute(source: source, target: target, depth: ModRoute.defaultDepth(for: source))
+                        modMatrix.add(route)
+                        selected = route.id
+                    }
+                    dragging = nil
+                    hoverTarget = nil
+                })
+            .help("Drag onto a parameter to modulate it with \(source.label)")
+            .accessibilityLabel("\(source.label) output")
     }
 
     private func port(color: Color, filled: Bool) -> some View {
@@ -406,7 +442,7 @@ private struct DepthPill: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
             .background(Capsule().fill(Color(nsColor: .windowBackgroundColor)))
-            .overlay(Capsule().strokeBorder(ModGraphView.color(route.source.band), lineWidth: selected ? 2.5 : 1.5))
+            .overlay(Capsule().strokeBorder(ModGraphView.color(route.source), lineWidth: selected ? 2.5 : 1.5))
             .opacity(route.enabled ? 1 : 0.5)
             .help("\(route.source.label) → \(ParameterRegistry.definition(route.target).name). Drag up/down for depth; click to edit.")
             .accessibilityLabel("\(route.source.label) to \(ParameterRegistry.definition(route.target).name), depth \(Int(route.depth * 100)) percent")
@@ -456,5 +492,36 @@ private struct RouteInspector: View {
         .font(.callout)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+}
+
+/// An LFO: name, shape and rate, and a scope of its live motion.
+private struct LFONode: View {
+    let index: Int
+    let value: Float
+    let position: Float
+    let shape: LFOShape
+    let rate: Float
+    let color: Color
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("LFO \(index + 1)").font(.headline)
+                Spacer()
+                Text("\(shape.label) · \(String(format: rate < 1 ? "%.2f" : "%.1f", rate)) Hz")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            LFOScope(shape: shape, position: position, value: value, color: color).frame(height: 24)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(width: width, height: height, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(color.opacity(0.6)))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("LFO \(index + 1), \(shape.label), \(String(format: "%.2f", rate)) hertz")
     }
 }

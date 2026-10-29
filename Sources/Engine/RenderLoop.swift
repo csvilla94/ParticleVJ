@@ -40,6 +40,9 @@ struct FrameStats: Sendable {
     /// This frame's modulation offset per parameter index, in its units (empty: no routes).
     var modulation: [Float] = []
     var bandHitsPerSecond = SIMD3<Float>(repeating: 0)
+    /// LFO 1…4 outputs (−1…1).
+    var lfos = SIMD4<Float>(repeating: 0)
+    var lfoCyclePositions = SIMD4<Float>(repeating: 0)
 }
 
 /// What the AI depth map was computed from. When it changes, results for the old source
@@ -149,6 +152,7 @@ final class RenderLoop {
         var depthInUse = false
         var depthWanted = false
         var cameraLFO = CameraLFO()
+        var lfoBank = LFOBank()
 
         // One-second stats window, measured on this thread.
         var windowStart = FrameClock.now()
@@ -211,8 +215,10 @@ final class RenderLoop {
                 let simDt = Float(min(FrameClock.seconds(ticks: cpuStart - lastFrameTime), 1.0 / 20.0))
                 // Audio: drain what arrived since the last frame (lock-free), then modulation.
                 audioMeter.update(dt: simDt, settings: BandSettings(base))
+                lfoBank.advance(dt: simDt, snapshot: base)
                 modulator.refresh(from: routes)
-                snapshot = modulator.apply(to: base, bands: audioMeter.bands, dt: simDt)
+                snapshot = modulator.apply(to: base, inputs: ModInputs(bands: audioMeter.bands, lfos: lfoBank.values),
+                                           dt: simDt)
 
                 var isNewVideoFrame = false
                 // Pull the frame due when this output frame reaches the screen (about one
@@ -400,6 +406,8 @@ final class RenderLoop {
                     s.audio = audioMeter.levels
                     s.bands = audioMeter.bands
                     s.modulation = modulator.offsets
+                    s.lfos = lfoBank.values
+                    s.lfoCyclePositions = lfoBank.cyclePositions
                     stats.trySet(s)
                 }
 

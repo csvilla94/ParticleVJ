@@ -58,7 +58,9 @@ struct ParamPanel: View {
     @ViewBuilder private func modulateMenu(_ param: Parameter) -> some View {
         Menu("Modulate with") {
             ForEach(ModSource.allCases, id: \.self) { source in
-                Button(source.label) { modMatrix.add(ModRoute(source: source, target: param.id)) }
+                Button(source.label) {
+                    modMatrix.add(ModRoute(source: source, target: param.id, depth: ModRoute.defaultDepth(for: source)))
+                }
             }
         }
         let existing = modMatrix.routes(targeting: param.id)

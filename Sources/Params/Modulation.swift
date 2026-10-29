@@ -1,24 +1,51 @@
 import Combine
 import Foundation
 
-/// What drives a route (M2.3): a band's level or its hits.
+/// What a route reads each frame: the audio bands and the LFOs.
+struct ModInputs: Sendable {
+    var bands = AudioBands()
+    /// LFO 1…4, −1…1.
+    var lfos = SIMD4<Float>(repeating: 0)
+}
+
+/// What drives a route (M2.3): a band's level or its hits, or (owner request) one of the four
+/// LFOs. Raw values are stored in presets, so never rename one.
 enum ModSource: String, CaseIterable, Codable, Sendable {
     case lowLevel, midLevel, highLevel, lowHit, midHit, highHit
+    case lfo1, lfo2, lfo3, lfo4
 
-    var band: AudioBand {
+    static let audioSources: [ModSource] = [.lowLevel, .midLevel, .highLevel, .lowHit, .midHit, .highHit]
+    static let lfoSources: [ModSource] = [.lfo1, .lfo2, .lfo3, .lfo4]
+
+    /// The band for audio sources; nil for LFOs.
+    var band: AudioBand? {
         switch self {
         case .lowLevel, .lowHit: return .low
         case .midLevel, .midHit: return .mid
         case .highLevel, .highHit: return .high
+        case .lfo1, .lfo2, .lfo3, .lfo4: return nil
         }
     }
 
-    var isHit: Bool { self == .lowHit || self == .midHit || self == .highHit }
-    var label: String { band.name + (isHit ? " hits" : " level") }
+    /// LFO 0…3, or nil.
+    var lfoIndex: Int? { Self.lfoSources.firstIndex(of: self) }
 
-    /// 0…1.
-    func value(_ bands: AudioBands) -> Float {
-        let v = isHit ? bands.transient[band.rawValue] : bands.level[band.rawValue]
+    var isHit: Bool { self == .lowHit || self == .midHit || self == .highHit }
+
+    /// LFOs swing both ways around the slider's value (−1…1, like Ableton's LFO); audio only
+    /// pushes one way (0…1).
+    var isBipolar: Bool { lfoIndex != nil }
+
+    var label: String {
+        if let i = lfoIndex { return "LFO \(i + 1)" }
+        return band!.name + (isHit ? " hits" : " level")
+    }
+
+    /// 0…1 for audio, −1…1 for LFOs.
+    func value(_ inputs: ModInputs) -> Float {
+        if let i = lfoIndex { return min(max(inputs.lfos[i], -1), 1) }
+        let b = band!.rawValue
+        let v = isHit ? inputs.bands.transient[b] : inputs.bands.level[b]
         return min(max(v, 0), 1)
     }
 }
@@ -61,6 +88,9 @@ struct ModRoute: Identifiable, Codable, Hashable, Sendable {
     var enabled = true
 
     static let depthRange: ClosedRange<Float> = -1...1
+
+    /// A new route's starting depth: audio pushes +25 %; an LFO swings ±5 % (it never stops).
+    static func defaultDepth(for source: ModSource) -> Float { source.isBipolar ? 0.05 : 0.25 }
     static let smoothingRange: ClosedRange<Float> = 0...2
 }
 
@@ -142,12 +172,20 @@ final class Modulator {
         offsets = new.isEmpty ? [] : [Float](repeating: 0, count: ParameterRegistry.definitions.count)
     }
 
-    /// The snapshot with this frame's modulation added (or `base` itself with no routes).
+    /// Audio-only convenience (tests).
     func apply(to base: ParamSnapshot, bands: AudioBands, dt: Float) -> ParamSnapshot {
+        apply(to: base, inputs: ModInputs(bands: bands), dt: dt)
+    }
+
+    /// The snapshot with this frame's modulation added (or `base` itself with no routes).
+    func apply(to base: ParamSnapshot, inputs: ModInputs, dt: Float) -> ParamSnapshot {
         guard !routes.isEmpty else { return base }
         for i in offsets.indices { offsets[i] = 0 }
         for (i, route) in routes.enumerated() {
-            let target = route.enabled ? route.curve.apply(route.source.value(bands)) * route.depth * span[i] : 0
+            // Curves shape the magnitude; a bipolar (LFO) source keeps its sign.
+            let x = route.source.value(inputs)
+            let shaped = route.curve.apply(abs(x)) * (x < 0 ? -1 : 1)
+            let target = route.enabled ? shaped * route.depth * span[i] : 0
             let tau = route.smoothing
             smoothed[i] += (target - smoothed[i]) * (tau > 0.001 ? 1 - exp(-dt / tau) : 1)
             offsets[targetIndex[i]] += smoothed[i]

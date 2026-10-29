@@ -13,6 +13,8 @@ struct ParticleCamera: Equatable, Sendable {
     /// camera and its pivot move together in the view plane).
     var panX: Float = 0
     var panY: Float = 0
+    /// Spin around the view axis (the middle of the screen), degrees.
+    var rollDegrees: Float = 0
 
     /// Distance at which a plane one unit tall fills the vertical field of view.
     var fitDistance: Float { 0.5 / tan(fovDegrees * .pi / 360) }
@@ -20,6 +22,7 @@ struct ParticleCamera: Equatable, Sendable {
     func viewProjection(aspect: Float) -> simd_float4x4 {
         let eye = fitDistance * max(distance, 0.05)
         let view = Self.translation(panX, panY, -eye)
+            * Self.rotationZ(rollDegrees * .pi / 180)
             * Self.rotationX(pitchDegrees * .pi / 180)
             * Self.rotationY(yawDegrees * .pi / 180)
         return Self.perspective(fovY: fovDegrees * .pi / 180, aspect: aspect, near: 0.01, far: 100) * view
@@ -48,6 +51,14 @@ struct ParticleCamera: Equatable, Sendable {
             SIMD4(1, 0, 0, 0),
             SIMD4(0, cos(a), sin(a), 0),
             SIMD4(0, -sin(a), cos(a), 0),
+            SIMD4(0, 0, 0, 1)))
+    }
+
+    static func rotationZ(_ a: Float) -> simd_float4x4 {
+        simd_float4x4(columns: (
+            SIMD4(cos(a), sin(a), 0, 0),
+            SIMD4(-sin(a), cos(a), 0, 0),
+            SIMD4(0, 0, 1, 0),
             SIMD4(0, 0, 0, 1)))
     }
 

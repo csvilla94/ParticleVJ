@@ -11,9 +11,19 @@ struct ModulationPanel: View {
                 Text("Modulation").font(.headline)
                 Spacer()
                 Menu {
-                    ForEach(ModSource.allCases, id: \.self) { source in
-                        Button(source.label) {
-                            modMatrix.add(ModRoute(source: source, target: Self.defaultTarget(for: source)))
+                    Section("Audio") {
+                        ForEach(ModSource.audioSources, id: \.self) { source in
+                            Button(source.label) {
+                                modMatrix.add(ModRoute(source: source, target: Self.defaultTarget(for: source)))
+                            }
+                        }
+                    }
+                    Section("LFOs") {
+                        ForEach(ModSource.lfoSources, id: \.self) { source in
+                            Button(source.label) {
+                                modMatrix.add(ModRoute(source: source, target: Self.defaultTarget(for: source),
+                                                       depth: 0.05, smoothing: 0))
+                            }
                         }
                     }
                 } label: {
@@ -36,6 +46,8 @@ struct ModulationPanel: View {
                 RouteCard(route: route)
             }
 
+            LFOSection()
+
             if modMatrix.routes.count > 1 {
                 Button("Remove all routes", role: .destructive) { modMatrix.removeAll() }
                     .font(.caption)
@@ -53,6 +65,10 @@ struct ModulationPanel: View {
         case .lowLevel: return .cameraDistance
         case .midLevel: return .cameraYaw
         case .highLevel: return .depthNoise
+        case .lfo1: return .cameraRoll
+        case .lfo2: return .depthAmount
+        case .lfo3: return .particleSize
+        case .lfo4: return .colorPreservation
         }
     }
 }
@@ -154,5 +170,52 @@ private struct OpenGraphLink: View {
             Label("Open node view", systemImage: "point.3.connected.trianglepath.dotted")
         }
         .help("Wire bands to parameters with cables (⇧⌘G)")
+    }
+}
+
+/// The four LFOs: a live scope each, plus Shape and Rate. Use one by picking "LFO n" as a
+/// route's source (Add, a slider's right-click menu, or a cable in the node view).
+private struct LFOSection: View {
+    @EnvironmentObject private var registry: ParameterRegistry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("LFOs").font(.subheadline.weight(.semibold))
+            ForEach(0..<LFOBank.count, id: \.self) { i in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text("LFO \(i + 1)").font(.callout.weight(.medium))
+                            .foregroundStyle(ModGraphView.color(ModSource.lfoSources[i]))
+                            .frame(width: 46, alignment: .leading)
+                        LiveLFOScope(index: i, shape: LFOShape(rawValue: registry.value(LFOBank.shapeID(i))) ?? .sine)
+                            .frame(height: 22)
+                        Picker("Shape", selection: registry.binding(for: LFOBank.shapeID(i))) {
+                            ForEach(LFOShape.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                    HStack(spacing: 6) {
+                        Slider(value: registry.binding(for: LFOBank.rateID(i)), in: 0.01...10)
+                        Text(String(format: "%.2f Hz", registry.value(LFOBank.rateID(i))))
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            .frame(width: 56, alignment: .trailing)
+                    }
+                }
+            }
+        }
+        .font(.callout)
+    }
+}
+
+/// Only this small view follows the live stats (see LFOScope).
+private struct LiveLFOScope: View {
+    let index: Int
+    let shape: LFOShape
+    @EnvironmentObject private var live: LiveStats
+
+    var body: some View {
+        LFOScope(shape: shape, position: live.stats.lfoCyclePositions[index], value: live.stats.lfos[index],
+                 color: ModGraphView.color(ModSource.lfoSources[index]))
     }
 }

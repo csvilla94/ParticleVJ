@@ -95,4 +95,44 @@ final class ModulationTests: XCTestCase {
             guard case .continuous = p.kind else { return XCTFail("\(p.id.rawValue) is modulatable but not continuous") }
         }
     }
+
+    func testLFOSwingsBothWaysAroundTheSlider() {
+        let m = Modulator()
+        m.setRoutes([ModRoute(source: .lfo2, target: .cameraYaw, depth: 0.1, smoothing: 0)])
+        let base = ParamSnapshot.defaults(overriding: [.cameraYaw: 10])
+        var inputs = ModInputs()
+        inputs.lfos = SIMD4(0, 1, 0, 0)
+        XCTAssertEqual(m.apply(to: base, inputs: inputs, dt: 1 / 60)[.cameraYaw], 28, accuracy: 1e-3, "+0.1 × 180°")
+        inputs.lfos = SIMD4(0, -1, 0, 0)
+        XCTAssertEqual(m.apply(to: base, inputs: inputs, dt: 1 / 60)[.cameraYaw], -8, accuracy: 1e-3, "and below")
+        // Curves shape the magnitude and keep the sign.
+        m.setRoutes([ModRoute(source: .lfo2, target: .cameraYaw, depth: 0.1, curve: .exponential, smoothing: 0)])
+        inputs.lfos = SIMD4(0, -0.5, 0, 0)
+        let y = m.apply(to: base, inputs: inputs, dt: 1 / 60)[.cameraYaw]
+        XCTAssertEqual(y, 10 - ModCurve.exponential.apply(0.5) * 18, accuracy: 1e-3)
+    }
+
+    func testLFOBankShapesAndRates() {
+        var bank = LFOBank()
+        let snap = ParamSnapshot.defaults(overriding: [.lfo1Rate: 1, .lfo1Shape: LFOShape.square.rawValue,
+                                                       .lfo2Rate: 0.5, .lfo2Shape: LFOShape.saw.rawValue])
+        bank.advance(dt: 0.25, snapshot: snap)
+        XCTAssertEqual(bank.values[0], 1, "square, first half")
+        XCTAssertEqual(bank.values[1], -0.75, accuracy: 1e-5, "saw at 1/8 cycle")
+        XCTAssertEqual(bank.cyclePositions[0], 0.25, accuracy: 1e-5)
+        bank.advance(dt: 0.5, snapshot: snap)
+        XCTAssertEqual(bank.values[0], -1, "square, second half")
+        XCTAssertEqual(ModSource.lfo1.label, "LFO 1")
+        XCTAssertNil(ModSource.lfo1.band)
+        XCTAssertEqual(ModRoute.defaultDepth(for: .lfo1), 0.05)
+        XCTAssertEqual(ModRoute.defaultDepth(for: .lowHit), 0.25)
+    }
+
+    func testRollSpinsAroundTheScreenCenter() {
+        // A point at the top of the frame, rolled 90°, ends up at the side.
+        let camera = ParticleCamera(rollDegrees: 90)
+        let p = camera.viewProjection(aspect: 1) * SIMD4<Float>(0, 0.5, 0, 1)
+        XCTAssertEqual(p.y / p.w, 0, accuracy: 1e-4)
+        XCTAssertEqual(abs(p.x / p.w), 1, accuracy: 1e-4)
+    }
 }

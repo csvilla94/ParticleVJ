@@ -43,6 +43,15 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case audioGain = "audio.gain"
     case cameraLFODepth = "camera.lfoDepth"
     case cameraPanX = "camera.panX"
+    case cameraRoll = "camera.roll"
+    case lfo1Rate = "lfo.1.rate"
+    case lfo1Shape = "lfo.1.shape"
+    case lfo2Rate = "lfo.2.rate"
+    case lfo2Shape = "lfo.2.shape"
+    case lfo3Rate = "lfo.3.rate"
+    case lfo3Shape = "lfo.3.shape"
+    case lfo4Rate = "lfo.4.rate"
+    case lfo4Shape = "lfo.4.shape"
     case cloudEnabled = "cloud.enabled"
     case cloudLife = "cloud.life"
     case cloudVariance = "cloud.variance"
@@ -304,7 +313,9 @@ extension Parameter {
                   modulatable: true),
         Parameter(.cameraLFOShape, name: "Orbit shape", range: 0...2, default: LFOShape.sine.rawValue,
                   modulatable: false,
-                  kind: .choice(LFOShape.allCases.map { ParamChoice(value: $0.rawValue, label: $0.label) })),
+                  kind: .choice(LFOShape.orbitShapes.map { ParamChoice(value: $0.rawValue, label: $0.label) })),
+        // Spins the image around the middle of the screen (e.g. Low level → Roll).
+        Parameter(.cameraRoll, name: "Roll", range: -180...180, default: 0, unit: .degrees, modulatable: true),
         Parameter(.cameraLFOPhase, name: "Orbit phase", range: 0...180, default: 90, unit: .degrees,
                   modulatable: false),
         Parameter(.outputFit, name: "Fit", range: 0...1, default: OutputFit.fit.rawValue, modulatable: false,
@@ -320,7 +331,14 @@ extension Parameter {
                   modulatable: false),
         Parameter(.audioEdgeMidHigh, name: "Mid / High", range: 500...8000, default: 2000, unit: .hertz,
                   modulatable: false),
-    ] + AudioBand.allCases.flatMap(\.parameters)
+    ] + AudioBand.allCases.flatMap(\.parameters) + (0..<LFOBank.count).flatMap { i in [
+        // General LFOs (modulation sources). Rates up to 10 Hz; defaults differ so the four
+        // aren't in lockstep. Rate is modulatable (audio can speed an LFO up).
+        Parameter(LFOBank.rateID(i), name: "Rate", range: 0.01...10, default: [0.1, 0.25, 0.5, 1][i],
+                  unit: .hertz, modulatable: true),
+        Parameter(LFOBank.shapeID(i), name: "Shape", range: 0...4, default: LFOShape.sine.rawValue, modulatable: false,
+                  kind: .choice(LFOShape.allCases.map { ParamChoice(value: $0.rawValue, label: $0.label) })),
+    ] }
 }
 
 /// The three analysis bands (M2.2).

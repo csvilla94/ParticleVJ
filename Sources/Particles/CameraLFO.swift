@@ -6,12 +6,19 @@ enum LFOShape: Float, CaseIterable {
     case triangle = 1
     /// Smoothed random (like Ableton's S&H with Smooth turned up): drifts, never repeats.
     case wander = 2
+    case saw = 3
+    case square = 4
+
+    /// The camera orbit only offers the smooth shapes (saw and square would jump the camera).
+    static let orbitShapes: [LFOShape] = [.sine, .triangle, .wander]
 
     var label: String {
         switch self {
         case .sine: return "Sine"
         case .triangle: return "Triangle"
         case .wander: return "Wander"
+        case .saw: return "Saw"
+        case .square: return "Square"
         }
     }
 }
@@ -40,6 +47,13 @@ struct CameraLFO {
             // Same zero crossings as the sine: 0 → 1 → 0 → −1 → 0.
             let t = cycles - floor(cycles)
             return Float(t < 0.25 ? 4 * t : t < 0.75 ? 2 - 4 * t : 4 * t - 4)
+        case .saw:
+            // Ramps −1 → 1, then drops.
+            let t = cycles - floor(cycles)
+            return Float(2 * t - 1)
+        case .square:
+            let t = cycles - floor(cycles)
+            return t < 0.5 ? 1 : -1
         case .wander:
             // A new random target each cycle, cosine-eased between them.
             let i = floor(cycles)
@@ -56,5 +70,43 @@ struct CameraLFO {
         x &*= 0xBF58_476D_1CE4_E5B9
         x ^= x >> 29
         return Double(x >> 11) / Double(1 << 52) - 1
+    }
+}
+
+/// The four general LFOs (modulation sources, owner request 2026-10-29), Ableton-style:
+/// Rate and Shape each, output −1…1. Phases accumulate on the render thread, so changing a
+/// rate never jumps.
+struct LFOBank {
+    static let count = 4
+    private var phases = [Double](repeating: 0, count: LFOBank.count)
+    private(set) var values = SIMD4<Float>(repeating: 0)
+    /// Where each LFO is in its cycle, 0…1 (for the scopes).
+    private(set) var cyclePositions = SIMD4<Float>(repeating: 0)
+
+    mutating func advance(dt: Float, snapshot: ParamSnapshot) {
+        for i in 0..<Self.count {
+            phases[i] = (phases[i] + Double(snapshot[Self.rateID(i)] * dt)).truncatingRemainder(dividingBy: 1_000_000)
+            let shape = LFOShape(rawValue: snapshot[Self.shapeID(i)]) ?? .sine
+            values[i] = CameraLFO.wave(shape, phases[i])
+            cyclePositions[i] = Float(phases[i] - floor(phases[i]))
+        }
+    }
+
+    static func rateID(_ i: Int) -> ParamID {
+        switch i {
+        case 0: return .lfo1Rate
+        case 1: return .lfo2Rate
+        case 2: return .lfo3Rate
+        default: return .lfo4Rate
+        }
+    }
+
+    static func shapeID(_ i: Int) -> ParamID {
+        switch i {
+        case 0: return .lfo1Shape
+        case 1: return .lfo2Shape
+        case 2: return .lfo3Shape
+        default: return .lfo4Shape
+        }
     }
 }

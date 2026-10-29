@@ -56,7 +56,8 @@ struct ParticleSettings {
         depthNoiseSpeed = snapshot[.depthNoiseSpeed]
         camera = ParticleCamera(yawDegrees: snapshot[.cameraYaw], pitchDegrees: snapshot[.cameraPitch],
                                 distance: snapshot[.cameraDistance], fovDegrees: snapshot[.cameraFOV],
-                                panX: snapshot[.cameraPanX], panY: snapshot[.cameraPanY])
+                                panX: snapshot[.cameraPanX], panY: snapshot[.cameraPanY],
+                                rollDegrees: snapshot[.cameraRoll])
         cloudEnabled = snapshot.bool(.cloudEnabled)
         cloudLife = snapshot[.cloudLife]
         cloudVariance = snapshot[.cloudVariance]
