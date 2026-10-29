@@ -50,6 +50,8 @@ struct ModGraphContent: View {
         static let lfoGap: CGFloat = 10
         static let paramWidth: CGFloat = 230
         static let paramHeight: CGFloat = 54
+        /// Extra height for the scope of LFOs feeding a parameter.
+        static let paramScopeHeight: CGFloat = 30
         static let paramGap: CGFloat = 10
         static let port: CGFloat = 12
     }
@@ -93,7 +95,8 @@ struct ModGraphContent: View {
 
     private var contentHeight: CGFloat {
         let sources = lfoTop + CGFloat(LFOBank.count) * (Layout.lfoHeight + Layout.lfoGap) + Layout.top
-        let params = Layout.top * 2 + CGFloat(parameterNodes.count + 1) * (Layout.paramHeight + Layout.paramGap)
+        let params = Layout.top * 2 + parameterNodes.reduce(0) { $0 + paramHeight($1) + Layout.paramGap }
+            + Layout.paramHeight + Layout.paramGap
         return max(sources, params)
     }
 
@@ -154,21 +157,38 @@ struct ModGraphContent: View {
         return CGPoint(x: o.x + Layout.sourceWidth, y: o.y + Layout.lfoHeight / 2)
     }
 
+    /// LFO routes into a parameter, as its scope draws them.
+    private func lfoTraces(_ id: ParamID) -> [LFOTrace] {
+        modMatrix.routes(targeting: id).compactMap { route in
+            guard let i = route.source.lfoIndex else { return nil }
+            return LFOTrace(shape: LFOShape(rawValue: registry.value(LFOBank.shapeID(i))) ?? .sine,
+                            position: stats.lfoCyclePositions[i], value: stats.lfos[i],
+                            color: Self.color(route.source), flipped: route.depth < 0, enabled: route.enabled)
+        }
+    }
+
+    /// Taller when LFOs feed it (room for their scope).
+    private func paramHeight(_ id: ParamID) -> CGFloat {
+        modMatrix.routes(targeting: id).contains { $0.source.isBipolar }
+            ? Layout.paramHeight + Layout.paramScopeHeight : Layout.paramHeight
+    }
+
     private func paramOrigin(_ index: Int, width: CGFloat) -> CGPoint {
-        CGPoint(x: paramX(width), y: Layout.top + CGFloat(index) * (Layout.paramHeight + Layout.paramGap))
+        let above = parameterNodes.prefix(index).reduce(0) { $0 + paramHeight($1) + Layout.paramGap }
+        return CGPoint(x: paramX(width), y: Layout.top + above)
     }
 
     private func inputPort(_ id: ParamID, width: CGFloat) -> CGPoint? {
         guard let i = parameterNodes.firstIndex(of: id) else { return nil }
         let o = paramOrigin(i, width: width)
-        return CGPoint(x: o.x, y: o.y + Layout.paramHeight / 2)
+        return CGPoint(x: o.x, y: o.y + paramHeight(id) / 2)
     }
 
     /// The parameter node under `point`, if any (generous: the whole node plus a margin).
     private func parameter(at point: CGPoint, width: CGFloat) -> ParamID? {
         for (i, id) in parameterNodes.enumerated() {
             let o = paramOrigin(i, width: width)
-            let frame = CGRect(x: o.x - 30, y: o.y - 4, width: Layout.paramWidth + 34, height: Layout.paramHeight + 8)
+            let frame = CGRect(x: o.x - 30, y: o.y - 4, width: Layout.paramWidth + 34, height: paramHeight(id) + 8)
             if frame.contains(point) { return id }
         }
         return nil
@@ -254,14 +274,14 @@ struct ModGraphContent: View {
             ForEach(Array(parameterNodes.enumerated()), id: \.element) { i, id in
                 ParamNode(param: ParameterRegistry.definition(id), live: liveValue(id),
                           base: registry.value(id), highlighted: hoverTarget == id,
-                          width: Layout.paramWidth, height: Layout.paramHeight) {
+                          traces: lfoTraces(id), width: Layout.paramWidth, height: paramHeight(id)) {
                     modMatrix.routes(targeting: id).forEach { modMatrix.remove($0.id) }
                     extraParametersRaw = extraParameters.filter { $0 != id }.map(\.rawValue).joined(separator: ",")
                 }
                 .offset(x: paramOrigin(i, width: width).x, y: paramOrigin(i, width: width).y)
                 port(color: .secondary, filled: !modMatrix.routes(targeting: id).isEmpty)
                     .offset(x: paramOrigin(i, width: width).x - Layout.port / 2,
-                            y: paramOrigin(i, width: width).y + Layout.paramHeight / 2 - Layout.port / 2)
+                            y: paramOrigin(i, width: width).y + paramHeight(id) / 2 - Layout.port / 2)
                     .allowsHitTesting(false)
             }
 
@@ -384,6 +404,8 @@ private struct ParamNode: View {
     let live: Float
     let base: Float
     let highlighted: Bool
+    /// LFOs feeding this parameter (empty: no scope).
+    let traces: [LFOTrace]
     let width: CGFloat
     let height: CGFloat
     let remove: () -> Void
@@ -419,10 +441,13 @@ private struct ParamNode: View {
                 }
             }
             .frame(height: 6)
+            if !traces.isEmpty {
+                LFOScope(traces: traces).frame(height: 22)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .frame(width: width, height: height)
+        .frame(width: width, height: height, alignment: .top)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 8)
             .strokeBorder(highlighted ? Color.accentColor : Color.secondary.opacity(0.4), lineWidth: highlighted ? 2 : 1))

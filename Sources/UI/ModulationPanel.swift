@@ -118,6 +118,10 @@ private struct RouteCard: View {
                 .labelsHidden()
             }
 
+            if route.source.lfoIndex != nil {
+                LiveRouteScope(route: route).frame(height: 22)
+            }
+
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     Text("Depth")
@@ -217,5 +221,20 @@ private struct LiveLFOScope: View {
     var body: some View {
         LFOScope(shape: shape, position: live.stats.lfoCyclePositions[index], value: live.stats.lfos[index],
                  color: ModGraphView.color(ModSource.lfoSources[index]))
+    }
+}
+
+/// An LFO route's scope: the LFO as it moves this target (flipped for a negative depth).
+private struct LiveRouteScope: View {
+    let route: ModRoute
+    @EnvironmentObject private var live: LiveStats
+    @EnvironmentObject private var registry: ParameterRegistry
+
+    var body: some View {
+        let i = route.source.lfoIndex ?? 0
+        LFOScope(traces: [LFOTrace(shape: LFOShape(rawValue: registry.value(LFOBank.shapeID(i))) ?? .sine,
+                                   position: live.stats.lfoCyclePositions[i], value: live.stats.lfos[i],
+                                   color: ModGraphView.color(route.source), flipped: route.depth < 0,
+                                   enabled: route.enabled)])
     }
 }
