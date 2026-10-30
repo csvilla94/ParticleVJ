@@ -44,6 +44,20 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case cameraLFODepth = "camera.lfoDepth"
     case cameraPanX = "camera.panX"
     case cameraRoll = "camera.roll"
+    case particleSaturation = "particles.saturation"
+    case particleEdgeColor = "particles.edgeColor"
+    case bloomAmount = "bloom.amount"
+    case bloomThreshold = "bloom.threshold"
+    case bloomRadius = "bloom.radius"
+    case filmGrain = "film.grain"
+    case filmGrainSize = "film.grainSize"
+    case filmScratches = "film.scratches"
+    case filmSpecks = "film.specks"
+    case atmosAmount = "atmos.amount"
+    case atmosStyle = "atmos.style"
+    case atmosSpeed = "atmos.speed"
+    case atmosSize = "atmos.size"
+    case flickerBlackout = "flicker.blackout"
     case flickerEnabled = "flicker.enabled"
     case flickerStyle = "flicker.style"
     case flickerAmount = "flicker.amount"
@@ -280,9 +294,15 @@ extension Parameter {
                   modulatable: false,
                   kind: .choice([ParamChoice(value: Float(SpriteShapeRound.rawValue), label: "Round"),
                                  ParamChoice(value: Float(SpriteShapeSquare.rawValue), label: "Square")])),
+        // Saturation (reference 4): drain or boost the picture's color before palettes and edges.
+        Parameter(.particleSaturation, name: "Saturation", range: 0...2, default: 1, modulatable: true),
         // Edges (TouchDesigner's Edge TOP): 0 = the picture, 1 = only its outlines.
         Parameter(.particleEdge, name: "Edges", range: 0...1, default: 0, modulatable: true),
         Parameter(.particleEdgeStrength, name: "Edge strength", range: 0.5...12, default: 4, modulatable: true),
+        // Outline color: the image's own, or a fixed glow (Ember: reference 4's burning edges).
+        Parameter(.particleEdgeColor, name: "Edge color", range: 0...3, default: EdgeColor.image.rawValue,
+                  modulatable: false,
+                  kind: .choice(EdgeColor.allCases.map { ParamChoice(value: $0.rawValue, label: $0.label) })),
         Parameter(.particleBrightness, name: "Brightness", range: -1...1, default: 0,
                   modulatable: true),
         Parameter(.particleContrast, name: "Contrast", range: 0...3, default: 1,
@@ -303,6 +323,24 @@ extension Parameter {
         Parameter(.flickerSpeed, name: "Speed", range: 0.25...4, default: 1, modulatable: true),
         Parameter(.flickerShadows, name: "Shadows", range: 0...1, default: 0.6, modulatable: true),
         Parameter(.flickerWarmth, name: "Warmth", range: 0...1, default: 0.5, modulatable: true),
+        // Fades everything to black; works with Flicker off. Route hits to it, or ⌘B.
+        Parameter(.flickerBlackout, name: "Blackout", range: 0...1, default: 0, modulatable: true),
+        // Bloom (reference 4's glowing ring and strokes): bright light bleeds into a soft halo.
+        Parameter(.bloomAmount, name: "Bloom", range: 0...2, default: 0, modulatable: true),
+        Parameter(.bloomThreshold, name: "Threshold", range: 0...1, default: 0.6, modulatable: true),
+        Parameter(.bloomRadius, name: "Radius", range: 0.5...4, default: 1.5, modulatable: true),
+        // Film (reference 4's texture): grain, scratches and dust specks, all off by default.
+        Parameter(.filmGrain, name: "Grain", range: 0...1, default: 0, modulatable: true),
+        Parameter(.filmGrainSize, name: "Grain size", range: 1...4, default: 1.5, unit: .pixels, modulatable: true),
+        Parameter(.filmScratches, name: "Scratches", range: 0...1, default: 0, modulatable: true),
+        Parameter(.filmSpecks, name: "Specks", range: 0...1, default: 0, modulatable: true),
+        // Atmosphere (reference 4's ash and sparks): drifts over everything, independent of the image.
+        Parameter(.atmosAmount, name: "Amount", range: 0...1, default: 0, modulatable: true),
+        Parameter(.atmosStyle, name: "Style", range: 0...1, default: Float(AtmosStyleAsh.rawValue), modulatable: false,
+                  kind: .choice([ParamChoice(value: Float(AtmosStyleAsh.rawValue), label: "Ash"),
+                                 ParamChoice(value: Float(AtmosStyleEmbers.rawValue), label: "Embers")])),
+        Parameter(.atmosSpeed, name: "Speed", range: 0...3, default: 1, modulatable: true),
+        Parameter(.atmosSize, name: "Size", range: 0.5...4, default: 1.5, modulatable: true),
         Parameter(.colorPalette, name: "Palette", range: 0...Float(HalloweenPalettes.all.count), default: 0,
                   modulatable: false,
                   kind: .choice([ParamChoice(value: 0, label: HalloweenPalettes.clipColorsLabel)]
@@ -459,4 +497,28 @@ enum BeatDivision {
         ParamChoice(value: 4, label: "1 bar"), ParamChoice(value: 8, label: "2 bars"),
         ParamChoice(value: 16, label: "4 bars"), ParamChoice(value: 32, label: "8 bars"),
     ]
+}
+
+/// Values of `particles.edgeColor`.
+enum EdgeColor: Float, CaseIterable {
+    case image = 0, white = 1, ember = 2, blood = 3
+
+    var label: String {
+        switch self {
+        case .image: return "Image"
+        case .white: return "White"
+        case .ember: return "Ember"
+        case .blood: return "Blood"
+        }
+    }
+
+    /// Linear RGB (above 1 glows, so bloom picks the outlines up); a = 0 keeps the image's color.
+    var tint: SIMD4<Float> {
+        switch self {
+        case .image: return SIMD4(1, 1, 1, 0)
+        case .white: return SIMD4(1.4, 1.4, 1.45, 1)
+        case .ember: return SIMD4(1.8, 0.55, 0.12, 1)
+        case .blood: return SIMD4(1.2, 0.05, 0.03, 1)
+        }
+    }
 }

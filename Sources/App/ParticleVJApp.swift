@@ -22,6 +22,14 @@ struct ParticleVJApp: App {
             CommandGroup(after: .windowArrangement) {
                 OpenModGraphButton()
             }
+            CommandMenu("Show") {
+                // Panic key: cut to black and back. Also a modulation target (Flicker → Blackout).
+                Button("Blackout") {
+                    let registry = delegate.state.registry
+                    registry.set(.flickerBlackout, registry.value(.flickerBlackout) >= 0.5 ? 0 : 1)
+                }
+                .keyboardShortcut("b")
+            }
             CommandMenu("Presets") {
                 Button("Update Current Preset") {
                     if let name = delegate.state.presets.current { delegate.state.presets.save(as: name) }

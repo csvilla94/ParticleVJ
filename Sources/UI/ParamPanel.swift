@@ -13,6 +13,9 @@ struct ParamPanel: View {
         ("camera", "Camera"),
         ("color", "Color"),
         ("flicker", "Flicker"),
+        ("bloom", "Bloom"),
+        ("film", "Film"),
+        ("atmos", "Atmosphere"),
         ("output", "Output"),
         ("test", "Test signal"),
     ]
@@ -21,8 +24,8 @@ struct ParamPanel: View {
     /// exactly one (ParamPanelLayoutTests checks it).
     static let sections: [(title: String, ids: [ParamID])] = [
         ("Particles", [.particleCount, .particleSize, .particleShape, .particleOpacity, .particleExposure, .particleFill]),
-        ("Image", [.particleBrightness, .particleContrast, .particleSampling, .particleThreshold, .particleSoftness,
-                   .particleEdge, .particleEdgeStrength]),
+        ("Image", [.particleBrightness, .particleContrast, .particleSaturation, .particleSampling, .particleThreshold,
+                   .particleSoftness, .particleEdge, .particleEdgeStrength, .particleEdgeColor]),
         ("Motion", [.particleFidelity, .particleDisplacement]),
         ("Living cloud", [.cloudEnabled, .cloudLife, .cloudVariance, .cloudFade, .cloudTurbulence,
                           .cloudTurbulenceSize, .cloudTurbulenceSpeed]),
@@ -30,7 +33,11 @@ struct ParamPanel: View {
         ("Camera", [.cameraYaw, .cameraPitch, .cameraRoll, .cameraDistance, .cameraFOV, .cameraPanX, .cameraPanY]),
         ("Orbit", [.cameraLFODepth, .cameraLFORate, .cameraLFOSync, .cameraLFODivision, .cameraLFOShape, .cameraLFOPhase]),
         ("Color", [.colorPalette, .colorMapping, .colorPreservation]),
-        ("Flicker", [.flickerEnabled, .flickerStyle, .flickerAmount, .flickerSpeed, .flickerShadows, .flickerWarmth]),
+        ("Flicker", [.flickerEnabled, .flickerStyle, .flickerAmount, .flickerSpeed, .flickerShadows, .flickerWarmth,
+                     .flickerBlackout]),
+        ("Bloom", [.bloomAmount, .bloomThreshold, .bloomRadius]),
+        ("Film", [.filmGrain, .filmGrainSize, .filmScratches, .filmSpecks]),
+        ("Atmosphere", [.atmosAmount, .atmosStyle, .atmosSpeed, .atmosSize]),
         ("Output", [.outputMode, .outputFit, .outputResolution, .outputCustomWidth, .outputCustomHeight,
                     .outputTargetFPS, .outputAlpha]),
         ("Test signal", [.testPattern, .testHueSpeed, .testBrightness]),
@@ -110,7 +117,10 @@ struct ParamPanel: View {
         switch id {
         case .colorMapping, .colorPreservation: return registry.value(.colorPalette) >= 0.5
         case .depthSmoothing: return registry.value(.depthSource) == Float(DepthSourceAI.rawValue)
-        case .particleEdgeStrength: return registry.value(.particleEdge) > 0
+        case .particleEdgeStrength, .particleEdgeColor: return registry.value(.particleEdge) > 0
+        case .bloomThreshold, .bloomRadius: return registry.value(.bloomAmount) > 0
+        case .filmGrainSize: return registry.value(.filmGrain) > 0
+        case .atmosStyle, .atmosSpeed, .atmosSize: return registry.value(.atmosAmount) > 0
         case .flickerStyle, .flickerAmount, .flickerSpeed, .flickerShadows, .flickerWarmth:
             return registry.value(.flickerEnabled) >= 0.5
         case .cameraLFORate: return registry.value(.cameraLFOSync) < 0.5

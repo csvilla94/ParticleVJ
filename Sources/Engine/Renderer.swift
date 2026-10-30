@@ -42,6 +42,7 @@ final class Renderer {
     private let particles: ParticleSystem
     private let tonemap: TonemapPass
     private let depth: DepthPass
+    private let bloom: BloomPass
     /// What the source texture (and its mips) currently hold, so an unchanged picture isn't
     /// redrawn: a 30 fps clip at 60 fps output repeats every other frame, a still never changes.
     /// The video texture is held strongly so identity can't be confused with a reused address.
@@ -57,6 +58,7 @@ final class Renderer {
                                        framesInFlight: framesInFlight)
         tonemap = try TonemapPass(device: device, library: gpu.library, outputFormat: Self.outputPixelFormat)
         depth = try DepthPass(device: device, library: gpu.library)
+        bloom = try BloomPass(device: device, library: gpu.library)
 
         sourcePipeline = try Self.makePipeline(device: device, library: gpu.library, label: "Source",
                                                vertex: "fullscreenVertex", fragment: "sourceFragment")
@@ -166,7 +168,12 @@ final class Renderer {
         particles.encodeSimulation(into: commandBuffer, slot: slot, grid: grid, homeRect: homeRect,
                                    source: t.sourceLinear, depthMap: depthMap, perf: perf)
         particles.encodeDraw(into: commandBuffer, slot: slot, grid: grid, target: t.hdr, perf: perf)
-        tonemap.encode(into: commandBuffer, slot: slot, hdr: t.hdr, output: t.output,
+        if particleSettings.bloomAmount > 0 {
+            bloom.encode(into: commandBuffer, slot: slot, hdr: t.hdr, targets: t, uniforms: particleUniforms,
+                         threshold: particleSettings.bloomThreshold, radius: particleSettings.bloomRadius, perf: perf)
+            passes.insert(.bloom)
+        }
+        tonemap.encode(into: commandBuffer, slot: slot, hdr: t.hdr, bloom: t.bloomA, output: t.output,
                        uniforms: particleUniforms, perf: perf)
         return FrameResult(passes: passes, particleCount: grid.count, usedAIDepth: depthMap != nil)
     }
@@ -235,6 +242,9 @@ struct OutputTargets {
     let sourceLinear: MTLTexture
     /// Linear HDR accumulation target for additive particles.
     let hdr: MTLTexture
+    /// Quarter-resolution bloom (glow) and its blur scratch.
+    let bloomA: MTLTexture
+    let bloomB: MTLTexture
 
     init(device: MTLDevice, width: Int, height: Int) throws {
         func make(_ format: MTLPixelFormat, mipmapped: Bool, usage: MTLTextureUsage, label: String) throws -> MTLTexture {
@@ -255,5 +265,16 @@ struct OutputTargets {
         view.label = "Source (linear view)"
         sourceLinear = view
         hdr = try make(Renderer.hdrPixelFormat, mipmapped: false, usage: [.renderTarget, .shaderRead], label: "HDR accumulation")
+        func makeBloom(_ label: String) throws -> MTLTexture {
+            let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: max(1, width / 4),
+                                                                height: max(1, height / 4), mipmapped: false)
+            desc.usage = [.shaderRead, .shaderWrite]
+            desc.storageMode = .private
+            guard let tex = device.makeTexture(descriptor: desc) else { throw GPUError.creationFailed(label) }
+            tex.label = label
+            return tex
+        }
+        bloomA = try makeBloom("Bloom A")
+        bloomB = try makeBloom("Bloom B")
     }
 }

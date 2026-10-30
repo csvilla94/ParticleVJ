@@ -100,7 +100,33 @@ typedef struct {
     vector_float2 shadowCenter;// where the light comes from (output UV)
     float shadowAmount;        // 0..1 how dark the creeping shadows get
     float flickerWarmth;       // 0..1 how orange the light turns as it dims
+    // Reference 4 look (owner request, 2026-10-30).
+    vector_float4 edgeTint;    // rgb: edge color, a: 0 = the image's own color, 1 = this color
+    float saturation;          // 0 = grey, 1 = as is, 2 = doubled
+    float bloomAmount;         // glow added from the bloom texture (0 = off, no passes)
+    float grain;               // film grain strength 0..1
+    float grainSize;           // grain size in output pixels at 1080p
+    float scratches;           // film scratches 0..1
+    float specks;              // film dust specks 0..1
+    float atmosAmount;         // drifting ash / rising embers over the picture 0..1
+    PVUInt atmosStyle;         // AtmosStyle
+    float atmosSpeed;          // drift speed multiplier
+    float atmosSize;           // speck size multiplier
+    float blackout;            // 0..1 fades the whole output to black
 } ParticleUniforms;
+
+/// Bloom passes: bright pass from the HDR target, then a separable blur.
+typedef struct {
+    vector_float2 direction;   // blur step in texels (x or y), scaled by radius
+    float threshold;           // bright pass: light below this doesn't glow
+    float radius;              // blur spread
+} BloomUniforms;
+
+/// What drifts over the picture.
+typedef enum {
+    AtmosStyleAsh = 0,         // pale specks falling and swaying
+    AtmosStyleEmbers = 1,      // orange sparks rising and flickering
+} AtmosStyle;
 
 /// Where particle depth comes from (M1.8).
 typedef enum {
@@ -145,6 +171,7 @@ typedef enum {
     TextureIndexDepth = 3,       // depth map read by the particles / raw model output
     TextureIndexDepthOut = 4,    // depth pass output (model input or smoothed map)
     TextureIndexDepthPrevious = 5,
+    TextureIndexBloom = 6,       // blurred glow for the tonemap
 } TextureIndex;
 
 #endif /* ShaderTypes_h */

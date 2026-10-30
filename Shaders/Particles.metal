@@ -111,11 +111,15 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
     float3 perceptualRGB = pow(lin, 1.0 / 2.2);
     perceptualRGB = saturate((perceptualRGB - 0.5) * u.contrast + 0.5 + u.brightness);
     lin = pow(perceptualRGB, 2.2);
+    // Saturation (reference 4): toward grey (0) or richer (2), keeping brightness.
+    float grey = dot(lin, float3(0.2126, 0.7152, 0.0722));
+    lin = max(mix(float3(grey), lin, u.saturation), 0.0);
 
     // Edges (TouchDesigner's Edge TOP): brightness differences two particle cells to each side,
     // read one mip level softer so fine texture averages out, minus a small floor so only real
     // contours count, give an outline strength. The picture blends toward its colors along the
     // outlines only, flat areas going dark. No extra samples when Edges is 0.
+    float outline = 0.0;
     if (u.edge > 0.0) {
         float2 d = 2.0 * u.homeRect.zw / float2(u.columns, u.rows);
         float lod = u.sampleLod + 1.0;
@@ -124,9 +128,11 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
         float r = pow(dot(source.sample(s, p.home + float2(d.x, 0), level(lod)).rgb, lw), 1.0 / 2.2);
         float t = pow(dot(source.sample(s, p.home - float2(0, d.y), level(lod)).rgb, lw), 1.0 / 2.2);
         float b = pow(dot(source.sample(s, p.home + float2(0, d.y), level(lod)).rgb, lw), 1.0 / 2.2);
-        float outline = saturate((length(float2(r - l, b - t)) - 0.04) * u.edgeStrength);
-        // The color's hue along the outline, brightened so thin edges still read.
-        float3 edgeColor = lin / max(max(lin.r, max(lin.g, lin.b)), 0.02) * outline;
+        outline = saturate((length(float2(r - l, b - t)) - 0.04) * u.edgeStrength);
+        // The color's hue along the outline, brightened so thin edges still read, or a fixed
+        // glow color (Edge color: White / Ember / Blood) that can exceed 1 and bloom.
+        float3 ownHue = lin / max(max(lin.r, max(lin.g, lin.b)), 0.02);
+        float3 edgeColor = mix(ownHue, u.edgeTint.rgb, u.edgeTint.a) * outline;
         lin = mix(lin, edgeColor, u.edge);
     }
 
@@ -212,6 +218,10 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
         paletteColor *= saturate(perceptual * 1.25);
     }
     float3 color = mix(paletteColor, lin, u.colorPreservation);
+    // A fixed edge color glows through any palette (reference 4: ember edges on a grey picture).
+    if (u.edge > 0.0 && u.edgeTint.a > 0.0) {
+        color = mix(color, u.edgeTint.rgb * outline, u.edge * u.edgeTint.a);
+    }
 
     p.posLife.xyz = pos;
     p.velSeed.xyz = vel;

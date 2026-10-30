@@ -339,13 +339,15 @@ Original list: curl-noise turbulence → disintegration → trails → bloom →
 - routes: Low hits → Edges +35 %, Low level → Shadows −25 %, High hits → Turbulence +10 %;
 - capture: `docs/screenshots/preset-shades-ref4.png`.
 
-Seen in the reference but **not possible yet** (candidates for 3.3 Post FX and later):
-1. **Film grain + scratches / specks:** animated grain, sparse vertical scratches, dust specks (19:00, 37:00, 43:00).
-2. **Bloom / halo** on the few bright elements (the glowing ring at 2:00, the white strokes at 10:00).
-3. **Ember edges:** edges in their own colour (red-orange) over a desaturated image, plus a few floating orange sparks (31:00). Today Edges keep the image's own colour.
-4. **Ash / dust overlay:** fine pale specks drifting over everything, independent of the image (43:00). The living cloud only moves the image's own particles.
-5. **Saturation control:** a direct desaturate / tint, instead of using a palette at 0 % preservation.
-6. **Hard blackouts on cue:** e.g. a "Blackout" source or a hits-to-black route (49:00); Flicker's Failing bulb does random ones.
+Built on 2026-10-30 at the owner's request (everything off by default; all but the choices modulatable):
+1. **Film** box: Grain (per-pixel hash in the encoded image, changes 24×/s; Grain size), Scratches (up to 3 thin vertical lines per film frame, light or dark, random length), Specks (sparse dust blobs per film frame).
+2. **Bloom** box (Amount, Threshold, Radius): quarter-resolution bright pass from the HDR particle light (the same `particleLight` the tonemap uses), then a 9-tap horizontal and a vertical Gaussian, in one compute encoder timed as "Bloom". No passes at 0. Normalized light is no longer clamped at 1, so fixed edge colors above 1 glow.
+3. **Edge color** (Image box): Image / White / Ember / Blood. A fixed color is layered over palettes (`edgeTint`), so ember outlines survive a grey palette.
+4. **Atmosphere** box (Amount, Style Ash / Embers, Speed, Size): three parallax layers of procedural specks in the tonemap. Ash falls and sways, pale; embers rise and flicker, with their own halo (bloom runs before this layer).
+5. **Saturation** (Image box): toward grey (0) or richer (2), in the simulate kernel before palettes and edges.
+6. **Blackout** (Flicker box, works with Flicker off) and **Show → Blackout (⌘B)** as a panic toggle; route hits to it for cuts to black.
+
+Cost with everything on at 4K / 1M (live, sharing the GPU): about +0.35 ms per frame. The tonemap goes 0.25 → 1.36 ms (atmosphere + film per pixel). The "Shades (ref 4)" preset now uses Saturation 0, grain, scratches, specks, light ash and bloom. Captures: `docs/screenshots/fx-ember-edges.png`, `fx-film-ash.png`, `fx-embers.png`.
 
 Still later or on request: disintegration, optical flow, density-follows-light, emitters, the Halloween preset pack.
 

@@ -30,6 +30,20 @@ struct ParticleSettings {
     var flicker = FlickerOutput()
     var flickerShadows: Float = 0
     var flickerWarmth: Float = 0
+    var saturation: Float
+    var edgeColor: EdgeColor
+    var bloomAmount: Float
+    var bloomThreshold: Float
+    var bloomRadius: Float
+    var grain: Float
+    var grainSize: Float
+    var scratches: Float
+    var specks: Float
+    var atmosAmount: Float
+    var atmosStyle: AtmosStyle
+    var atmosSpeed: Float
+    var atmosSize: Float
+    var blackout: Float
     var edgeStrength: Float
     var cloudLife: Float
     var cloudVariance: Float
@@ -64,6 +78,20 @@ struct ParticleSettings {
                                 distance: snapshot[.cameraDistance], fovDegrees: snapshot[.cameraFOV],
                                 panX: snapshot[.cameraPanX], panY: snapshot[.cameraPanY],
                                 rollDegrees: snapshot[.cameraRoll])
+        saturation = snapshot[.particleSaturation]
+        edgeColor = EdgeColor(rawValue: snapshot[.particleEdgeColor]) ?? .image
+        bloomAmount = snapshot[.bloomAmount]
+        bloomThreshold = snapshot[.bloomThreshold]
+        bloomRadius = snapshot[.bloomRadius]
+        grain = snapshot[.filmGrain]
+        grainSize = snapshot[.filmGrainSize]
+        scratches = snapshot[.filmScratches]
+        specks = snapshot[.filmSpecks]
+        atmosAmount = snapshot[.atmosAmount]
+        atmosStyle = AtmosStyle(rawValue: UInt32(snapshot[.atmosStyle].rounded()))
+        atmosSpeed = snapshot[.atmosSpeed]
+        atmosSize = snapshot[.atmosSize]
+        blackout = snapshot[.flickerBlackout]
         edge = snapshot[.particleEdge]
         edgeStrength = snapshot[.particleEdgeStrength]
         cloudEnabled = snapshot.bool(.cloudEnabled)
@@ -205,6 +233,18 @@ final class ParticleSystem {
         u.depthSource = aiDepth ? DepthSourceAI.rawValue : DepthSourceBrightness.rawValue
         // Sprite size is pointSize at the fit distance and scales with 1 / view depth.
         u.fitDistance = settings.camera.fitDistance
+        u.edgeTint = settings.edgeColor.tint
+        u.saturation = settings.saturation
+        u.bloomAmount = settings.bloomAmount
+        u.grain = settings.grain
+        u.grainSize = settings.grainSize
+        u.scratches = settings.scratches
+        u.specks = settings.specks
+        u.atmosAmount = settings.atmosAmount
+        u.atmosStyle = settings.atmosStyle.rawValue
+        u.atmosSpeed = settings.atmosSpeed
+        u.atmosSize = settings.atmosSize
+        u.blackout = settings.blackout
         u.flickerLevel = settings.flicker.level
         u.shadowCenter = settings.flicker.center
         u.shadowAmount = settings.flickerShadows

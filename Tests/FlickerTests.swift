@@ -61,3 +61,26 @@ final class FlickerTests: XCTestCase {
         XCTAssertFalse(ParamSnapshot.defaults().bool(.flickerEnabled))
     }
 }
+
+final class ReferenceFourEffectsTests: XCTestCase {
+    func testEverythingNewIsOffByDefault() {
+        let s = ParticleSettings(ParamSnapshot.defaults())
+        XCTAssertEqual(s.saturation, 1)
+        XCTAssertEqual(s.edgeColor, .image)
+        XCTAssertEqual(s.bloomAmount, 0)
+        XCTAssertEqual(s.grain, 0)
+        XCTAssertEqual(s.scratches, 0)
+        XCTAssertEqual(s.specks, 0)
+        XCTAssertEqual(s.atmosAmount, 0)
+        XCTAssertEqual(s.blackout, 0)
+    }
+
+    func testAudioCanDriveTheNewEffects() {
+        for id in [ParamID.particleSaturation, .bloomAmount, .bloomThreshold, .bloomRadius, .filmGrain, .filmScratches,
+                   .filmSpecks, .atmosAmount, .atmosSpeed, .atmosSize, .flickerBlackout] {
+            XCTAssertTrue(ParameterRegistry.definition(id).modulatable, id.rawValue)
+        }
+        XCTAssertEqual(EdgeColor.image.tint.w, 0, "Image keeps the picture's own color")
+        XCTAssertGreaterThan(EdgeColor.ember.tint.x, 1, "Ember glows above 1 so bloom catches it")
+    }
+}
