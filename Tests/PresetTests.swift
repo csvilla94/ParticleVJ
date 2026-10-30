@@ -111,4 +111,25 @@ final class PresetTests: XCTestCase {
             XCTAssertTrue(Preset.isIncluded(id), id.rawValue)
         }
     }
+
+    /// Presets written by hand (or by another tool) in the same format load too.
+    func testHandWrittenPresetFileLoads() throws {
+        let json = """
+        {"formatVersion": 1, "name": "Shades (ref 4)", "savedAt": "2026-10-30T12:00:00Z",
+         "parameters": {"color.palette": 6, "flicker.enabled": 1, "flicker.shadows": 0.85, "particles.edge": 0.35},
+         "routes": [{"id": "6F9619FF-8B86-D011-B42D-00C04FC964FF", "source": "lowHit", "target": "particles.edge",
+                     "depth": 0.35, "curve": "linear", "smoothing": 0.03, "enabled": true}]}
+        """
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(json.utf8).write(to: dir.appendingPathComponent("Shades (ref 4).json"))
+        let (registry, matrix, store) = makeStore()
+        XCTAssertEqual(store.names, ["Shades (ref 4)"])
+        store.load("Shades (ref 4)")
+        XCTAssertNil(store.lastError)
+        XCTAssertEqual(registry.value(.colorPalette), 6, "the Ashen palette")
+        XCTAssertEqual(registry.value(.flickerShadows), 0.85)
+        XCTAssertEqual(registry.value(.particleSize), ParameterRegistry.definition(.particleSize).defaultValue)
+        XCTAssertEqual(matrix.routes.map(\.source), [.lowHit])
+        XCTAssertEqual(HalloweenPalettes.all[5].name, "Ashen")
+    }
 }

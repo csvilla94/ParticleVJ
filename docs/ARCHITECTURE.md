@@ -333,6 +333,20 @@ Original list: curl-noise turbulence → disintegration → trails → bloom →
 - **Fade:** the renderer computes it (`Shaders/ParticleMath.h`) and scales the particle's weight as well as its color, so fading particles thin the image instead of darkening it (the threshold mask still darkens).
 - Off, the spring path is untouched (today's look). Captures: `docs/screenshots/m3.1-cloud-front.png` (defaults, straight on) and `m3.1-cloud-angle-turbulence008.png` (default angle, Turbulence 0.08: the image dissolves into swirling smoke). Cost: `docs/BENCHMARKS.md` § M3.1.
 
+**Reference 4 ("SHADES – Digital Mirage", owner 2026-10-30) mapped onto ParticleVJ.** Built now:
+- the **Ashen** palette;
+- the **"Shades (ref 4)"** preset (`docs/presets/`, copy it into the Presets folder on another Mac): Ashen at 0 % preservation, Contrast 1.7, Brightness −0.15, Threshold 0.1, Edges 0.35 / strength 6, a fine slow living cloud, gentle depth, Candle flicker at 0.35 with Shadows 0.85 and Warmth 0.1;
+- routes: Low hits → Edges +35 %, Low level → Shadows −25 %, High hits → Turbulence +10 %;
+- capture: `docs/screenshots/preset-shades-ref4.png`.
+
+Seen in the reference but **not possible yet** (candidates for 3.3 Post FX and later):
+1. **Film grain + scratches / specks:** animated grain, sparse vertical scratches, dust specks (19:00, 37:00, 43:00).
+2. **Bloom / halo** on the few bright elements (the glowing ring at 2:00, the white strokes at 10:00).
+3. **Ember edges:** edges in their own colour (red-orange) over a desaturated image, plus a few floating orange sparks (31:00). Today Edges keep the image's own colour.
+4. **Ash / dust overlay:** fine pale specks drifting over everything, independent of the image (43:00). The living cloud only moves the image's own particles.
+5. **Saturation control:** a direct desaturate / tint, instead of using a palette at 0 % preservation.
+6. **Hard blackouts on cue:** e.g. a "Blackout" source or a hits-to-black route (49:00); Flicker's Failing bulb does random ones.
+
 Still later or on request: disintegration, optical flow, density-follows-light, emitters, the Halloween preset pack.
 
 ### Phase 4: Performance and workflow

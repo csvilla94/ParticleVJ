@@ -1,0 +1,67 @@
+{
+  "formatVersion": 1,
+  "name": "Shades (ref 4)",
+  "parameters": {
+    "camera.lfoDepth": 1.0,
+    "camera.lfoRate": 0.03,
+    "camera.pitch": 6,
+    "camera.yaw": 0,
+    "cloud.enabled": 1,
+    "cloud.fade": 0.3,
+    "cloud.life": 4,
+    "cloud.turbulence": 0.015,
+    "cloud.turbulenceSize": 0.06,
+    "cloud.turbulenceSpeed": 0.15,
+    "cloud.variance": 0.6,
+    "color.mapping": 0,
+    "color.palette": 6,
+    "color.preservation": 0.0,
+    "depth.amount": 0.25,
+    "depth.noise": 0.15,
+    "flicker.amount": 0.35,
+    "flicker.enabled": 1,
+    "flicker.shadows": 0.85,
+    "flicker.speed": 0.7,
+    "flicker.style": 0,
+    "flicker.warmth": 0.1,
+    "particles.brightness": -0.15,
+    "particles.contrast": 1.7,
+    "particles.edge": 0.35,
+    "particles.edgeStrength": 6,
+    "particles.exposure": 0.85,
+    "particles.fill": 0.8,
+    "particles.size": 2.0,
+    "particles.softness": 0.25,
+    "particles.threshold": 0.1
+  },
+  "routes": [
+    {
+      "curve": "linear",
+      "depth": 0.35,
+      "enabled": true,
+      "id": "F4FEAD4F-5AE2-409B-94DC-7689EC99BDEC",
+      "smoothing": 0.03,
+      "source": "lowHit",
+      "target": "particles.edge"
+    },
+    {
+      "curve": "linear",
+      "depth": -0.25,
+      "enabled": true,
+      "id": "5A4EA26A-F6FA-42A4-BB4C-6F20842E124C",
+      "smoothing": 0.15,
+      "source": "lowLevel",
+      "target": "flicker.shadows"
+    },
+    {
+      "curve": "linear",
+      "depth": 0.1,
+      "enabled": true,
+      "id": "6D8A80A6-7E40-4960-BB8C-D978A8E3F18B",
+      "smoothing": 0.1,
+      "source": "highHit",
+      "target": "cloud.turbulence"
+    }
+  ],
+  "savedAt": "2026-10-30T16:09:02Z"
+}

@@ -17,5 +17,7 @@ enum HalloweenPalettes {
         Palette("Toxic", [(0, black), (0.35, deepPurple), (0.75, toxicGreen), (1, ghostlyWhite)]),
         Palette("Blood Moon", [(0, black), (0.55, bloodRed), (1, pumpkinOrange)]),
         Palette("Ghost", [(0, black), (0.5, deepPurple), (1, ghostlyWhite)]),
+        // Reference 4 (owner, 2026-10-30): near-black, cold neutral grey, pale highlights.
+        Palette("Ashen", [(0, black), (0.35, "#15181B"), (0.7, "#5E666D"), (1, ghostlyWhite)]),
     ]
 }

@@ -51,3 +51,18 @@ a note on what you like in each (density, motion, color, depth, camera), before 
   5. **Tilt-shift**: luma blur driven by a vertical ramp (sharp band in the middle).
   6. **Reaction-diffusion** sketch (noise → feedback → blurs / subtract / level → displace by its own slope) as an animated height and color source. **Emboss** to fake shadowed relief. Composited onto the image with *difference*.
   7. **Film grain** over the result.
+
+## 4. "SHADES (Alix Perez x EPROM) - Digital Mirage" (Proximity)
+- Link: https://www.youtube.com/watch?v=QmSDSMmjaHA (a 52-minute DJ-set livestream recording, 2020; the page carries an epilepsy warning).
+- Added 2026-10-30. Owner: "I love the lighting, texture, and atmosphere of this."
+- **What was actually looked at:** 11 still frames, sampled in the built-in browser at 2:00, 7:00, 10:00, 13:00, 19:00, 25:00, 28:00, 31:00, 37:00, 43:00 and 49:00 (low-resolution stream). Motion, cut timing and how the visuals follow the music were **not** observed.
+- Seen in those frames:
+  - **Overall:** very low-key and almost monochrome. Most of the frame sits near black, with neutral or cold grey mid-tones and only small areas of bright white.
+  - **Lighting:** hard, single-source side light on the performers. Faces and arms are lit, and the rest falls into deep shadow (25:00, 28:00).
+  - **Glowing white elements on black:** a thin glowing ring like an eclipse over dark terrain (2:00); thin bright white outline strokes over a dark scratched surface (10:00); a wispy, smoke-like white edge at the frame side (7:00).
+  - **Texture:** grainy, rough near-black surfaces like rock, smoke or the moon (19:00, 37:00). Visible film grain, scratches and specks; an analog film look (37:00).
+  - **Particles:** fine pale dust or ash specks floating over a soft dark smoky shape (43:00), and small orange ember sparks (31:00).
+  - **Colour accents:** in one frame (31:00), a desaturated cool blue-grey figure with **red-orange glowing, burning edges**. Otherwise colour is almost absent.
+  - **Graphics:** fragmented white typography (13:00) and white occult sigil symbols at the frame edges (37:00).
+  - **Blackout:** at least one fully black frame (49:00).
+- Mapped onto ParticleVJ: the "Shades (ref 4)" preset and the list of missing pieces in `docs/ARCHITECTURE.md` (Phase 3 notes).
