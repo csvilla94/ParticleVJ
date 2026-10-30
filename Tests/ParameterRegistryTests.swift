@@ -47,4 +47,14 @@ final class ParameterRegistryTests: XCTestCase {
         XCTAssertEqual(ParamID.testPattern.group, "test")
         XCTAssertEqual(ParamID.outputTargetFPS.group, "output")
     }
+
+    func testCountIsALogSliderSnappedTo10k() {
+        let p = ParameterRegistry.definition(.particleCount)
+        XCTAssertTrue(p.logScale)
+        XCTAssertEqual(p.range, 50_000...2_000_000)
+        XCTAssertEqual(p.sanitize(1_234_567), 1_230_000)
+        XCTAssertEqual(p.sanitize(9_000_000), 2_000_000)
+        XCTAssertEqual(p.sanitize(1), 50_000)
+        XCTAssertLessThanOrEqual(Int(p.range.upperBound), ParticleSystem.maxParticles, "the pool holds the maximum")
+    }
 }

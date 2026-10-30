@@ -44,6 +44,12 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case cameraLFODepth = "camera.lfoDepth"
     case cameraPanX = "camera.panX"
     case cameraRoll = "camera.roll"
+    case flickerEnabled = "flicker.enabled"
+    case flickerStyle = "flicker.style"
+    case flickerAmount = "flicker.amount"
+    case flickerSpeed = "flicker.speed"
+    case flickerShadows = "flicker.shadows"
+    case flickerWarmth = "flicker.warmth"
     case particleEdge = "particles.edge"
     case particleEdgeStrength = "particles.edgeStrength"
     case tempoMode = "tempo.mode"
@@ -177,9 +183,14 @@ struct Parameter: Identifiable, Sendable {
     let unit: ParamUnit
     let modulatable: Bool
     let kind: ParamKind
+    /// The slider moves in ratios, not steps (e.g. particle count: 50k→100k feels like 1M→2M).
+    let logScale: Bool
+    /// Values snap to multiples of this (nil: no snapping).
+    let step: Float?
 
     init(_ id: ParamID, name: String, range: ClosedRange<Float>, default defaultValue: Float,
-         unit: ParamUnit = .none, modulatable: Bool, kind: ParamKind = .continuous) {
+         unit: ParamUnit = .none, modulatable: Bool, kind: ParamKind = .continuous,
+         logScale: Bool = false, step: Float? = nil) {
         precondition(range.contains(defaultValue), "default out of range for \(id)")
         self.id = id
         self.name = name
@@ -188,6 +199,8 @@ struct Parameter: Identifiable, Sendable {
         self.unit = unit
         self.modulatable = modulatable
         self.kind = kind
+        self.logScale = logScale
+        self.step = step
     }
 
     /// Clamps to the range and snaps toggles and choices to a legal value.
@@ -195,7 +208,8 @@ struct Parameter: Identifiable, Sendable {
         let v = value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : defaultValue
         switch kind {
         case .continuous:
-            return v
+            guard let step else { return v }
+            return min(max((v / step).rounded() * step, range.lowerBound), range.upperBound)
         case .integer:
             return v.rounded()
         case .toggle:
@@ -240,9 +254,11 @@ extension Parameter {
                                  ParamChoice(value: OutputMode.video.rawValue, label: "Video")])),
         Parameter(.videoLoop, name: "Loop", range: 0...1, default: 1,
                   modulatable: false, kind: .toggle),
-        // Changing the count re-seeds the grid, so it isn't modulatable.
-        Parameter(.particleCount, name: "Count", range: 100_000...4_000_000, default: 1_000_000,
-                  modulatable: false),
+        // Changing the count re-seeds the grid, so it isn't modulatable. Log slider, 50k–2M
+        // (owner: the usable part of a linear 100k–4M slider was a sliver; above ~2M there's too
+        // little GPU left for Resolume). Snaps to 10k.
+        Parameter(.particleCount, name: "Count", range: 50_000...2_000_000, default: 1_000_000,
+                  modulatable: false, logScale: true, step: 10_000),
         // Diameter at 1080p; scaled by output height / 1080 so a look holds at 4K.
         Parameter(.particleSize, name: "Size", range: 0.5...8, default: 2.5,
                   unit: .pixels, modulatable: true),
@@ -278,6 +294,15 @@ extension Parameter {
                   modulatable: true),
         // 0 = the clip's own colors; 1… = HalloweenPalettes.all[value - 1]. Picking a palette
         // applies it at once (Color preservation defaults to mostly palette).
+        // Flicker (owner request, horror lighting): a failing light over the image, with shadows
+        // creeping in from the edges. Off by default; Amount, Speed, Shadows, Warmth modulatable.
+        Parameter(.flickerEnabled, name: "Flicker", range: 0...1, default: 0, modulatable: false, kind: .toggle),
+        Parameter(.flickerStyle, name: "Style", range: 0...2, default: FlickerStyle.bulb.rawValue, modulatable: false,
+                  kind: .choice(FlickerStyle.allCases.map { ParamChoice(value: $0.rawValue, label: $0.label) })),
+        Parameter(.flickerAmount, name: "Amount", range: 0...1, default: 0.7, modulatable: true),
+        Parameter(.flickerSpeed, name: "Speed", range: 0.25...4, default: 1, modulatable: true),
+        Parameter(.flickerShadows, name: "Shadows", range: 0...1, default: 0.6, modulatable: true),
+        Parameter(.flickerWarmth, name: "Warmth", range: 0...1, default: 0.5, modulatable: true),
         Parameter(.colorPalette, name: "Palette", range: 0...Float(HalloweenPalettes.all.count), default: 0,
                   modulatable: false,
                   kind: .choice([ParamChoice(value: 0, label: HalloweenPalettes.clipColorsLabel)]

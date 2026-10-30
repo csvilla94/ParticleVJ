@@ -26,6 +26,10 @@ struct ParticleSettings {
     var camera: ParticleCamera
     var cloudEnabled: Bool
     var edge: Float
+    /// Flicker this frame (from the render loop's FlickerGenerator); level 1 + shadows 0 = off.
+    var flicker = FlickerOutput()
+    var flickerShadows: Float = 0
+    var flickerWarmth: Float = 0
     var edgeStrength: Float
     var cloudLife: Float
     var cloudVariance: Float
@@ -76,7 +80,8 @@ struct ParticleSettings {
 /// Changing the count only changes how many are simulated and drawn (plus a re-seed of
 /// the grid on the GPU); nothing is reallocated or uploaded.
 final class ParticleSystem {
-    static let maxParticles = 4_000_000
+    /// The pool: as many as the Count slider allows (2M; 96 MB of GPU memory).
+    static let maxParticles = 2_000_000
 
     private let particles: MTLBuffer
     private let uniformBuffers: [MTLBuffer]
@@ -200,6 +205,10 @@ final class ParticleSystem {
         u.depthSource = aiDepth ? DepthSourceAI.rawValue : DepthSourceBrightness.rawValue
         // Sprite size is pointSize at the fit distance and scales with 1 / view depth.
         u.fitDistance = settings.camera.fitDistance
+        u.flickerLevel = settings.flicker.level
+        u.shadowCenter = settings.flicker.center
+        u.shadowAmount = settings.flickerShadows
+        u.flickerWarmth = settings.flickerWarmth
         u.edge = settings.edge
         u.edgeStrength = settings.edgeStrength
         u.cloudEnabled = settings.cloudEnabled ? 1 : 0

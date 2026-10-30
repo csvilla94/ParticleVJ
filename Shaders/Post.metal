@@ -115,7 +115,20 @@ fragment float4 tonemapFragment(FullscreenOut in [[stage_in]],
     // only real gaps fade (the normalized color itself is valid wherever any weight landed).
     float coverage = saturate(acc.a * u.gain * 8.0);
     float3 normalized = saturate(acc.rgb / max(acc.a, 1e-4) * coverage * u.exposure);
-    float3 encoded = linearToSRGB(mix(additive, normalized, u.fill) * u.opacity);
+    float3 lit = mix(additive, normalized, u.fill) * u.opacity;
+    // Flicker: the light level, warming toward a dying-flame orange as it dims, and shadows
+    // creeping in from the edges around a drifting light. They close in when it dims.
+    if (u.flickerLevel != 1.0 || u.shadowAmount > 0.0) {
+        float level = max(u.flickerLevel, 0.0);
+        float dim = saturate(1.0 - level);
+        float3 tint = mix(float3(1.0), float3(1.0, 0.5, 0.18), u.flickerWarmth * dim);
+        float2 uv = in.position.xy / u.outputSize;
+        float2 offset = (uv - u.shadowCenter) * float2(u.outputSize.x / u.outputSize.y, 1.0);
+        float radius = 0.35 + 0.45 * saturate(level);
+        float shadow = 1.0 - u.shadowAmount * smoothstep(radius * 0.35, radius, length(offset));
+        lit *= level * tint * shadow;
+    }
+    float3 encoded = linearToSRGB(lit);
     // Alpha output is "light as alpha": the brightest channel of the encoded color. Black
     // and empty areas (including particles faded by Threshold or Opacity) are transparent,
     // and rgb ≤ alpha, so the frame is valid premultiplied alpha as written.

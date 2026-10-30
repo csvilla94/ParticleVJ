@@ -95,7 +95,11 @@ typedef struct {
     // Edges (owner request, TouchDesigner's Edge TOP): outlines where brightness changes.
     float edge;                // 0 = the picture, 1 = only its edges
     float edgeStrength;        // how bold the edges are
-    float _pad3;
+    // Flicker (owner request, horror lighting), applied in the tonemap.
+    float flickerLevel;        // light this frame: 1 steady, < 1 dim, > 1 a flash
+    vector_float2 shadowCenter;// where the light comes from (output UV)
+    float shadowAmount;        // 0..1 how dark the creeping shadows get
+    float flickerWarmth;       // 0..1 how orange the light turns as it dims
 } ParticleUniforms;
 
 /// Where particle depth comes from (M1.8).

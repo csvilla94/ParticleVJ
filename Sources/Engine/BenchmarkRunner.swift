@@ -18,7 +18,7 @@ final class BenchmarkRunner {
         let size: Float
     }
 
-    static let counts = [100_000, 250_000, 500_000, 1_000_000, 2_000_000, 4_000_000]
+    static let counts = [100_000, 250_000, 500_000, 1_000_000, 1_500_000, 2_000_000]
     static let sizes: [(Int, Int)] = [(1920, 1080), (2560, 1440), (3840, 2160)]
     static let spriteSizes: [Float] = [1, 3, 8]
 

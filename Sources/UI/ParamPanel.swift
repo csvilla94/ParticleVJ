@@ -12,6 +12,7 @@ struct ParamPanel: View {
         ("depth", "Depth (3D)"),
         ("camera", "Camera"),
         ("color", "Color"),
+        ("flicker", "Flicker"),
         ("output", "Output"),
         ("test", "Test signal"),
     ]
@@ -29,6 +30,7 @@ struct ParamPanel: View {
         ("Camera", [.cameraYaw, .cameraPitch, .cameraRoll, .cameraDistance, .cameraFOV, .cameraPanX, .cameraPanY]),
         ("Orbit", [.cameraLFODepth, .cameraLFORate, .cameraLFOSync, .cameraLFODivision, .cameraLFOShape, .cameraLFOPhase]),
         ("Color", [.colorPalette, .colorMapping, .colorPreservation]),
+        ("Flicker", [.flickerEnabled, .flickerStyle, .flickerAmount, .flickerSpeed, .flickerShadows, .flickerWarmth]),
         ("Output", [.outputMode, .outputFit, .outputResolution, .outputCustomWidth, .outputCustomHeight,
                     .outputTargetFPS, .outputAlpha]),
         ("Test signal", [.testPattern, .testHueSpeed, .testBrightness]),
@@ -109,6 +111,8 @@ struct ParamPanel: View {
         case .colorMapping, .colorPreservation: return registry.value(.colorPalette) >= 0.5
         case .depthSmoothing: return registry.value(.depthSource) == Float(DepthSourceAI.rawValue)
         case .particleEdgeStrength: return registry.value(.particleEdge) > 0
+        case .flickerStyle, .flickerAmount, .flickerSpeed, .flickerShadows, .flickerWarmth:
+            return registry.value(.flickerEnabled) >= 0.5
         case .cameraLFORate: return registry.value(.cameraLFOSync) < 0.5
         case .cameraLFODivision: return registry.value(.cameraLFOSync) >= 0.5
         case .cloudLife, .cloudVariance, .cloudFade, .cloudTurbulence, .cloudTurbulenceSize, .cloudTurbulenceSpeed:
@@ -255,7 +259,12 @@ struct ParamControl: View {
                         Text(formatted(value)).monospacedDigit().foregroundStyle(.secondary)
                     }
                 }
-                Slider(value: $value, in: param.range)
+                if param.logScale {
+                    Slider(value: Binding(get: { log(max(value, 1e-6)) }, set: { value = exp($0) }),
+                           in: log(param.range.lowerBound)...log(param.range.upperBound))
+                } else {
+                    Slider(value: $value, in: param.range)
+                }
                 if let modulated {
                     // The live (modulated) position, under the slider.
                     GeometryReader { geo in

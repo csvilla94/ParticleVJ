@@ -162,6 +162,7 @@ final class RenderLoop {
         var depthWanted = false
         var cameraLFO = CameraLFO()
         var lfoBank = LFOBank()
+        var flicker = FlickerGenerator()
 
         // One-second stats window, measured on this thread.
         var windowStart = FrameClock.now()
@@ -318,6 +319,13 @@ final class RenderLoop {
                                               syncedPhase: snapshot.bool(.cameraLFOSync)
                                                   ? beatClock.map { $0 / Double(max(snapshot[.cameraLFODivision], 0.25)) }
                                                   : nil)
+                if snapshot.bool(.flickerEnabled) {
+                    particleSettings.flicker = flicker.advance(
+                        dt: simDt, style: FlickerStyle(rawValue: snapshot[.flickerStyle]) ?? .bulb,
+                        speed: snapshot[.flickerSpeed], amount: snapshot[.flickerAmount])
+                    particleSettings.flickerShadows = snapshot[.flickerShadows]
+                    particleSettings.flickerWarmth = snapshot[.flickerWarmth]
+                }
                 particleSettings.camera.yawDegrees += orbit.x
                 particleSettings.camera.pitchDegrees += orbit.y
 
