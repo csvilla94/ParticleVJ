@@ -25,6 +25,7 @@ struct ParamPanel: View {
         ("bloom", "Bloom"),
         ("film", "Film"),
         ("atmos", "Atmosphere"),
+        ("governor", "Quality"),
         ("output", "Output"),
         ("test", "Test signal"),
     ]
@@ -63,6 +64,7 @@ struct ParamPanel: View {
         ("Background", [.backgroundBrightness, .backgroundHue, .backgroundSaturation]),
         ("Film", [.filmGrain, .filmGrainSize, .filmScratches, .filmSpecks]),
         ("Atmosphere", [.atmosAmount, .atmosStyle, .atmosSpeed, .atmosSize]),
+        ("Quality", [.governorEnabled]),
         ("Output", [.outputMode, .outputFit, .outputResolution, .outputCustomWidth, .outputCustomHeight,
                     .outputTargetFPS, .outputAlpha]),
         ("Test signal", [.testPattern, .testHueSpeed, .testBrightness]),
@@ -85,6 +87,9 @@ struct ParamPanel: View {
                             Text("Cubes cost about twice as much to draw as round or square particles (1M at 4K ≈ 8.5 ms). Around 250k at Size 5, or 60k at Size 14, keeps plenty of headroom and shows the cubes better.")
                                 .font(.caption).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if section.title == "Quality" {
+                            QualityStatus()
                         }
                         if section.title == "Output" {
                             SyphonNameField()
@@ -226,6 +231,34 @@ private struct PaletteTile: View {
         .buttonStyle(.plain)
         .accessibilityLabel(option.label)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Auto quality (M4.4): what's lowered now and the recent changes (live stats only).
+private struct QualityStatus: View {
+    @EnvironmentObject private var live: LiveStats
+    @EnvironmentObject private var registry: ParameterRegistry
+
+    var body: some View {
+        let s = live.stats
+        VStack(alignment: .leading, spacing: 4) {
+            if registry.value(.governorEnabled) < 0.5 {
+                Text("Off: nothing is lowered automatically.").foregroundStyle(.secondary)
+            } else if s.qualityLevel == 0 {
+                Text("Full quality. If frames drop, Count, then Size, then trails resolution are lowered step by step; after a calm stretch it tries raising them back.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Lowered: " + QualityLevel.ladder[s.qualityLevel].summary).foregroundStyle(.orange)
+            }
+            ForEach(Array(s.qualityEvents.suffix(4).reversed().enumerated()), id: \.offset) { _, e in
+                Text("\(e.time.formatted(date: .omitted, time: .standard))  \(e.lowered ? "↓" : "↑") "
+                     + (QualityLevel.ladder[e.level].summary.isEmpty ? "full quality" : QualityLevel.ladder[e.level].summary)
+                     + " (\(e.reason))")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.caption)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

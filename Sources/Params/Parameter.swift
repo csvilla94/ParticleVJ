@@ -155,6 +155,7 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case morphTime = "morph.time"
     case morphSync = "morph.sync"
     case morphDivision = "morph.division"
+    case governorEnabled = "governor.enabled"
     case layersMidSize = "layers.mid.size"
     case layersMidLight = "layers.mid.light"
     case layersMidMotion = "layers.mid.motion"
@@ -495,6 +496,9 @@ extension Parameter {
         Parameter(.cameraPanY, name: "Pan Y", range: -2...2, default: 0, modulatable: true),
         // Orbit: an Ableton-style LFO on Angle and Tilt, on by default and very subtle (±1.5°,
         // one circle every 20 s). Phase 90° = circle, 0° = diagonal line, between = ellipse.
+        // Auto quality (M4.4): when frames drop, lower Count, then Size, then trails resolution;
+        // try raising them back after a calm stretch. A rig setting.
+        Parameter(.governorEnabled, name: "Auto quality", range: 0...1, default: 1, modulatable: false, kind: .toggle),
         // Preset morph (M4.1): loading a preset glides there over Morph time (0 = instant), or over
         // a number of beats when synced to the tempo. Not part of a preset.
         Parameter(.morphTime, name: "Morph time", range: 0...30, default: 0, unit: .seconds, modulatable: false),

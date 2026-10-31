@@ -16,6 +16,9 @@ struct StatusBar: View {
                      warn: stats.gpu.workMs > 12)
                 item("CPU", String(format: "%.2f · max %.2f ms", stats.cpuMs, stats.cpuMaxMs))
                 item("Particles", stats.particleCount.formatted())
+                if stats.qualityLevel > 0 {
+                    item("Auto quality", QualityLevel.ladder[stats.qualityLevel].summary, warn: true)
+                }
                 if stats.hasVideo {
                     item("Video", String(format: "%d×%d · %.1f fps", stats.videoWidth, stats.videoHeight, stats.videoFPS))
                 }

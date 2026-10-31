@@ -21,7 +21,7 @@ struct Preset: Codable, Equatable {
         case .outputTargetFPS, .outputResolution, .outputCustomWidth, .outputCustomHeight, .outputAlpha:
             return false
         default:
-            return id.group != "test" && id.group != "morph"
+            return !["test", "morph", "governor"].contains(id.group)
         }
     }
 

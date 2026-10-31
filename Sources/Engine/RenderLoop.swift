@@ -45,6 +45,9 @@ struct FrameStats: Sendable {
     var lfoCyclePositions = SIMD4<Float>(repeating: 0)
     /// Detected or tapped tempo and the beat clock.
     var tempo = TempoState()
+    /// Auto quality (M4.4): the current step (0 = full) and recent changes.
+    var qualityLevel = 0
+    var qualityEvents: [QualityEvent] = []
 }
 
 /// What the AI depth map was computed from. When it changes, results for the old source
@@ -166,6 +169,7 @@ final class RenderLoop {
         var depthWanted = false
         var cameraLFO = CameraLFO()
         var turntableDegrees: Double = 0
+        var governor = QualityGovernor()
         var lfoBank = LFOBank()
         var flicker = FlickerGenerator()
 
@@ -356,6 +360,7 @@ final class RenderLoop {
                 turntableDegrees = (turntableDegrees + Double(simDt * snapshot[.cameraTurntable])).truncatingRemainder(dividingBy: 360)
                 particleSettings.camera.yawDegrees += orbit.x + Float(turntableDegrees)
                 particleSettings.camera.pitchDegrees += orbit.y
+                if mode == .particles { governor.current.apply(to: &particleSettings) }
 
                 let result = renderer.encodeFrame(into: cmd, slot: slot, uniforms: u, video: videoFrame?.texture,
                                                   mode: mode, particleSettings: particleSettings,
@@ -418,6 +423,18 @@ final class RenderLoop {
                     s.audio = audioMeter.levels
                     s.bands = audioMeter.bands
                     s.bandHitsPerSecond = SIMD3<Float>(audioMeter.takeBandHits()) / Float(seconds)
+                    // Auto quality: judge this window (particles mode only).
+                    if snapshot.bool(.governorEnabled), mode == .particles {
+                        if governor.update(fps: s.fps, targetFPS: targetFPS, frameMaxMs: s.frameMaxMs),
+                           let event = governor.events.last {
+                            QualityLog.shared.record(event)
+                        }
+                    } else if governor.level != 0 {
+                        governor.reset()
+                        if let event = governor.events.last { QualityLog.shared.record(event) }
+                    }
+                    s.qualityLevel = governor.level
+                    s.qualityEvents = governor.events
                     shown = s
                     statsLog?.record(s, particles: particleCount, width: output.width, height: output.height,
                                      dropped: dropped)
