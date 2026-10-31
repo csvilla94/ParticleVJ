@@ -5,6 +5,7 @@ import SwiftUI
 struct ParamPanel: View {
     @EnvironmentObject private var registry: ParameterRegistry
     @EnvironmentObject private var modMatrix: ModMatrix
+    @EnvironmentObject private var randomizer: LookRandomizer
 
     /// Sections shown here; `video.*` parameters live in the source panel.
     static let groups: [(id: String, title: String)] = [
@@ -69,7 +70,8 @@ struct ParamPanel: View {
             VStack(alignment: .leading, spacing: 10) {
                 PanelBox(title: "Presets", group: Self.boxTitles) { PresetPanel(showsTitle: false) }
                 ForEach(Self.sections, id: \.title) { section in
-                    PanelBox(title: section.title, group: Self.boxTitles) {
+                    PanelBox(title: section.title, group: Self.boxTitles,
+                             randomize: Randomizer.hasRules(section.ids) ? { randomizer.randomize(section.ids) } : nil) {
                         ForEach(section.ids.filter(isVisible), id: \.self) { id in
                             row(ParameterRegistry.definition(id))
                         }
@@ -399,12 +401,16 @@ struct PanelBox<Content: View>: View {
     /// Every box title in the same panel: ⌘-click (or ⌥-click) a header to collapse or expand
     /// all of them at once (owner request, 2026-10-31).
     let group: [String]
+    /// Right-click the title → "Randomize <title>" (M4.2), when set.
+    let randomize: (() -> Void)?
     @AppStorage private var collapsed: Bool
     private let content: () -> Content
 
-    init(title: String, group: [String] = [], @ViewBuilder content: @escaping () -> Content) {
+    init(title: String, group: [String] = [], randomize: (() -> Void)? = nil,
+         @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.group = group
+        self.randomize = randomize
         self.content = content
         _collapsed = AppStorage(wrappedValue: false, Self.key(title))
     }
@@ -441,6 +447,9 @@ struct PanelBox<Content: View>: View {
             .accessibilityValue(collapsed ? "collapsed" : "expanded")
             .accessibilityHint("Shows or hides these controls")
             .help(group.isEmpty ? "" : "Click to show or hide. ⌘-click to show or hide every box in this panel.")
+            .contextMenu {
+                if let randomize { Button("Randomize \(title)", action: randomize) }
+            }
 
             if !collapsed {
                 content()

@@ -17,6 +17,7 @@ final class AppState: ObservableObject {
     let audio: AudioCapture
     let modMatrix: ModMatrix
     let presets: PresetStore
+    let randomizer: LookRandomizer
     /// The render loop's stats, refreshed ~30× a second. Its own object, so only the views
     /// that show live values re-render that often (the whole window did, making sliders lag).
     let live = LiveStats()
@@ -45,6 +46,7 @@ final class AppState: ObservableObject {
         modMatrix = ModMatrix()
         presets = PresetStore(registry: registry, modMatrix: modMatrix)
         presets.tempoBPM = { [live] in Double(live.stats.tempo.bpm) }
+        randomizer = LookRandomizer(registry: registry)
         Self.applyLaunchSettings(to: registry)
         do {
             let gpu = try GPUContext()

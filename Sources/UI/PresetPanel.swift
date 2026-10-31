@@ -7,6 +7,7 @@ struct PresetPanel: View {
     /// False inside a box that already shows the title.
     var showsTitle = true
     @EnvironmentObject private var presets: PresetStore
+    @EnvironmentObject private var randomizer: LookRandomizer
     // Observed so "modified" updates as controls and routes change.
     @EnvironmentObject private var registry: ParameterRegistry
     @EnvironmentObject private var modMatrix: ModMatrix
@@ -20,6 +21,12 @@ struct PresetPanel: View {
             HStack {
                 if showsTitle { Text("Presets").font(.headline) }
                 Spacer()
+                Button { randomizer.randomize() } label: { Image(systemName: "dice") }
+                    .help("Randomize the look (⌘R). Right-click a box's title to randomize just that box.")
+                    .accessibilityLabel("Randomize the look")
+                Button { randomizer.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .help("Undo randomize (⌥⌘R)").disabled(!randomizer.canUndo)
+                    .accessibilityLabel("Undo randomize")
                 Button { presets.step(-1) } label: { Image(systemName: "chevron.left") }
                     .help("Previous preset (⌘[)").disabled(presets.names.isEmpty)
                     .accessibilityLabel("Previous preset")

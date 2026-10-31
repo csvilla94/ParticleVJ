@@ -125,7 +125,7 @@ final class PresetStore: ObservableObject {
             let seconds = morph ? registry.value(.morphTime) : 0
             let beats = morph && registry.value(.morphSync) >= 0.5 ? registry.value(.morphDivision) : 0
             let duration = MorphSpec(id: 0, seconds: seconds, beats: beats).duration(bpm: tempoBPM())
-            registry.set(preset.resolvedValues, morphSeconds: seconds, morphBeats: beats)
+            if morph { registry.glide(to: preset.resolvedValues) } else { registry.set(preset.resolvedValues) }
             loadCount += 1
             if duration > 0.01 {
                 let load = loadCount

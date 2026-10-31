@@ -14,6 +14,7 @@ struct ParticleVJApp: App {
                 .environmentObject(delegate.state.audio)
                 .environmentObject(delegate.state.modMatrix)
                 .environmentObject(delegate.state.presets)
+                .environmentObject(delegate.state.randomizer)
                 .environmentObject(delegate.state.live)
                 .frame(minWidth: 1100, minHeight: 600)
         }
@@ -40,6 +41,11 @@ struct ParticleVJApp: App {
                     .keyboardShortcut("[")
                 Button("Next Preset") { delegate.state.presets.step(1) }
                     .keyboardShortcut("]")
+                Divider()
+                Button("Randomize Look") { delegate.state.randomizer.randomize() }
+                    .keyboardShortcut("r")
+                Button("Undo Randomize") { delegate.state.randomizer.undo() }
+                    .keyboardShortcut("r", modifiers: [.command, .option])
                 Divider()
                 Button("Show Presets Folder") { delegate.state.presets.revealInFinder() }
             }
