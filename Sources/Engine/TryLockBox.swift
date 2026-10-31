@@ -14,6 +14,9 @@ final class TryLockBox<Value>: @unchecked Sendable {
     func get() -> Value { lock.withLock { $0 } }
     func set(_ value: Value) { lock.withLock { $0 = value } }
     func mutate(_ body: @Sendable (inout Value) -> Void) { lock.withLock { body(&$0) } }
+    /// Blocking read-modify-write that returns a result (e.g. MIDI's queue: append, and say
+    /// whether a flush still needs scheduling, in one step). Not for the render thread.
+    func update<R: Sendable>(_ body: @Sendable (inout Value) -> R) -> R { lock.withLock { body(&$0) } }
 
     /// Non-blocking access for the render thread. Returns nil if the lock is held.
     func tryGet() -> Value? { lock.withLockIfAvailable { $0 } }

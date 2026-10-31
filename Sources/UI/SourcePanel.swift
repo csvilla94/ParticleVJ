@@ -11,7 +11,7 @@ struct SourcePanel: View {
     @State private var scrubbing = false
 
     /// Every box in this panel, for ⌘-click collapse / expand all.
-    static let boxTitles = ["Source", "Audio", "Tempo", "Bands", "Modulation"]
+    static let boxTitles = ["Source", "Audio", "Tempo", "Bands", "Modulation", "MIDI"]
 
     var body: some View {
         ScrollView {
@@ -23,6 +23,7 @@ struct SourcePanel: View {
                     PanelBox(title: "Bands", group: Self.boxTitles) { BandsPanel() }
                 }
                 PanelBox(title: "Modulation", group: Self.boxTitles) { ModulationPanel() }
+                PanelBox(title: "MIDI", group: Self.boxTitles) { MIDIPanel() }
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -18,6 +18,7 @@ final class AppState: ObservableObject {
     let modMatrix: ModMatrix
     let presets: PresetStore
     let randomizer: LookRandomizer
+    let midi: MIDIController
     /// The render loop's stats, refreshed ~30× a second. Its own object, so only the views
     /// that show live values re-render that often (the whole window did, making sliders lag).
     let live = LiveStats()
@@ -47,6 +48,7 @@ final class AppState: ObservableObject {
         presets = PresetStore(registry: registry, modMatrix: modMatrix)
         presets.tempoBPM = { [live] in Double(live.stats.tempo.bpm) }
         randomizer = LookRandomizer(registry: registry)
+        midi = MIDIController(registry: registry, presets: presets, randomizer: randomizer)
         Self.applyLaunchSettings(to: registry)
         do {
             let gpu = try GPUContext()
@@ -70,6 +72,7 @@ final class AppState: ObservableObject {
                 options: [.userInitiated, .latencyCritical, .idleSystemSleepDisabled],
                 reason: "Rendering and publishing live visuals over Syphon")
             loop.start()
+            midi.start()
         } catch {
             startupError = String(describing: error)
         }

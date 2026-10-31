@@ -6,6 +6,7 @@ struct ParamPanel: View {
     @EnvironmentObject private var registry: ParameterRegistry
     @EnvironmentObject private var modMatrix: ModMatrix
     @EnvironmentObject private var randomizer: LookRandomizer
+    @EnvironmentObject private var midi: MIDIController
 
     /// Sections shown here; `video.*` parameters live in the source panel.
     static let groups: [(id: String, title: String)] = [
@@ -27,6 +28,11 @@ struct ParamPanel: View {
         ("output", "Output"),
         ("test", "Test signal"),
     ]
+
+    /// The section title a parameter's group shows under (its id prefix if not in this panel).
+    static func groupTitle(_ id: ParamID) -> String {
+        groups.first { $0.id == id.group }?.title ?? id.group.capitalized
+    }
 
     /// The boxes in this panel, in order. Every parameter of the groups above appears in
     /// exactly one (ParamPanelLayoutTests checks it).
@@ -111,7 +117,16 @@ struct ParamPanel: View {
             }
         }
         .disabled(!isActive(param.id))
-        .contextMenu { if param.modulatable { modulateMenu(param) } }
+        .overlay {
+            // Waiting for a MIDI control to assign to this one.
+            if midi.learning == .parameter(param.id) {
+                RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor, lineWidth: 2).padding(-3)
+            }
+        }
+        .contextMenu {
+            if param.modulatable { modulateMenu(param) }
+            MIDILearnMenu(target: .parameter(param.id))
+        }
     }
 
     private func isModulated(_ id: ParamID) -> Bool {

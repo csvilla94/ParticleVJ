@@ -72,6 +72,7 @@ struct PresetPanel: View {
                         .contextMenu {
                             Button("Update with current controls") { presets.save(as: name) }
                             Button("Rename…") { renameText = name; renaming = name }
+                            MIDILearnMenu(target: .preset(name))
                             Divider()
                             Button("Delete…", role: .destructive) { confirmDelete = name }
                         }
