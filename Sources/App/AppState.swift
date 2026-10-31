@@ -44,6 +44,7 @@ final class AppState: ObservableObject {
         audio = AudioCapture()
         modMatrix = ModMatrix()
         presets = PresetStore(registry: registry, modMatrix: modMatrix)
+        presets.tempoBPM = { [live] in Double(live.stats.tempo.bpm) }
         Self.applyLaunchSettings(to: registry)
         do {
             let gpu = try GPUContext()

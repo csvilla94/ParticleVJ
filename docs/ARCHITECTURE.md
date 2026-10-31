@@ -375,6 +375,19 @@ Still later or on request: disintegration, optical flow, density-follows-light, 
 ### Phase 4: Performance and workflow
 Preset save/load and morphing → randomizer → MIDI learn → adaptive quality governor → YouTube import → GPU profiling pass.
 
+Milestones (written 2026-10-31 when Phase 4 started; save / load already shipped in Phase 2):
+
+| Milestone | Deliverable | Done when |
+|---|---|---|
+| **4.1 Preset morphing** | Loading a preset glides from the current look over Morph time (s) or a number of beats at the detected tempo; menus / toggles / Count switch halfway; routes switch halfway; instant with Morph time 0, Shift-click or Revert | A morph is smooth on the output, can be interrupted by another, and costs nothing measurable |
+| **4.2 Randomizer** | "Randomize" (look only, or one box): new values within musical ranges, never touching rig settings; undo | Ten presses give ten usable, different looks; one undo restores the previous |
+| **4.3 MIDI learn** | CoreMIDI input; right-click a control → Learn, move a knob / fader / pad; CC → continuous, notes → toggles / preset recall; mappings saved, shown in a list | Owner's controller drives sliders and presets with no perceptible lag |
+| **4.4 Adaptive quality governor** | Watches GPU frame time; above budget, steps Count (then Size, trails resolution) down, and back up after headroom returns; logs each change | A deliberately heavy look holds 60 fps at 4K with Resolume running, and the log shows the steps |
+| **4.5 Video import** | Import a local file into a managed folder (and, only with the owner's approval of a downloader dependency, a URL for content they have rights to) | Imported clips appear in Open and play like any other |
+| **4.6 GPU profiling pass** | Profile every pass at 4K with typical looks; fix the top costs; refresh `docs/BENCHMARKS.md` | Typical looks leave ≥ 40 % of the 12 ms budget |
+
+**Preset morphing (M4.1), as built:** `ParameterRegistry.set(_:morphSeconds:morphBeats:)` publishes the preset's values with a `MorphSpec` (id, seconds, beats) that every later snapshot keeps carrying, so a slider moved right after a load can't hide it from the render thread. The render loop keeps `target` (latest snapshot) and `base` (what it renders from); a new spec id starts a morph from the current `base` (so morphs chain smoothly), and `Morph.blend` eases continuous values (log for log-scale parameters, the short way round for hue), switches discrete ones and Count at the halfway point, and leaves rig settings at the target. Audio modulation applies on top as usual. Routes switch halfway (main thread, cancelled if another load comes first). Beat length uses the detected tempo; without one it falls back to Morph time.
+
 ---
 
 ## 11. Biggest risks and mitigations

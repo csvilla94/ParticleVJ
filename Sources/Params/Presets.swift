@@ -21,7 +21,7 @@ struct Preset: Codable, Equatable {
         case .outputTargetFPS, .outputResolution, .outputCustomWidth, .outputCustomHeight, .outputAlpha:
             return false
         default:
-            return id.group != "test"
+            return id.group != "test" && id.group != "morph"
         }
     }
 
@@ -49,6 +49,10 @@ final class PresetStore: ObservableObject {
     /// What `current` held when it was loaded or saved, to tell whether the controls changed since.
     private var currentPreset: Preset?
     private let defaults: UserDefaults
+    /// The detected tempo (BPM, 0 = none), for beat-synced morphs. Set by AppState.
+    var tempoBPM: () -> Double = { 0 }
+    /// Counts loads, so a delayed route switch from an older morph is skipped.
+    private var loadCount = 0
 
     nonisolated static let defaultDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("ParticleVJ/Presets", isDirectory: true)
@@ -110,14 +114,28 @@ final class PresetStore: ObservableObject {
         }
     }
 
-    /// Applies a preset: all included parameters in one update, then its routes.
-    func load(_ name: String) {
+    /// Applies a preset: all included parameters in one update, then its routes. With a Morph
+    /// time (and `morph` true), the render thread glides there and the routes switch halfway.
+    func load(_ name: String, morph: Bool = true) {
         do {
             let preset = try read(name)
-            registry.set(preset.resolvedValues)
-            modMatrix.replace(with: preset.routes.filter {
+            let routes = preset.routes.filter {
                 ParamID.allCases.contains($0.target) && ParameterRegistry.definition($0.target).modulatable
-            })
+            }
+            let seconds = morph ? registry.value(.morphTime) : 0
+            let beats = morph && registry.value(.morphSync) >= 0.5 ? registry.value(.morphDivision) : 0
+            let duration = MorphSpec(id: 0, seconds: seconds, beats: beats).duration(bpm: tempoBPM())
+            registry.set(preset.resolvedValues, morphSeconds: seconds, morphBeats: beats)
+            loadCount += 1
+            if duration > 0.01 {
+                let load = loadCount
+                DispatchQueue.main.asyncAfter(deadline: .now() + duration / 2) { [weak self] in
+                    guard let self, self.loadCount == load else { return }
+                    self.modMatrix.replace(with: routes)
+                }
+            } else {
+                modMatrix.replace(with: routes)
+            }
             lastError = nil
             setCurrent(name, preset: capture(name: name))
         } catch {

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Top of the right panel: one click recalls a look; Save stores the current controls and
@@ -39,7 +40,7 @@ struct PresetPanel: View {
                         Spacer()
                         Button("Update") { presets.save(as: current) }
                             .help("Save the current controls and routes into “\(current)” (⌘S)")
-                        Button("Revert") { presets.load(current) }
+                        Button("Revert") { presets.load(current, morph: false) }
                             .help("Go back to “\(current)” as saved")
                     }
                 }
@@ -53,7 +54,8 @@ struct PresetPanel: View {
             } else {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
                     ForEach(presets.names, id: \.self) { name in
-                        Button { presets.load(name) } label: {
+                        // Shift-click loads at once, skipping the morph.
+                        Button { presets.load(name, morph: !NSEvent.modifierFlags.contains(.shift)) } label: {
                             Text(name).lineLimit(1).truncationMode(.middle)
                                 .frame(maxWidth: .infinity)
                         }
@@ -69,6 +71,8 @@ struct PresetPanel: View {
                     }
                 }
             }
+
+            MorphControls()
 
             HStack {
                 TextField("New preset name", text: $newName)
@@ -103,5 +107,33 @@ struct PresetPanel: View {
         guard !name.isEmpty else { return }
         presets.save(as: name)
         newName = ""
+    }
+}
+
+/// How presets change (M4.1): at once, over Morph time, or over a number of beats.
+private struct MorphControls: View {
+    @EnvironmentObject private var registry: ParameterRegistry
+    private var synced: Bool { registry.value(.morphSync) >= 0.5 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Morph").font(.subheadline.weight(.semibold))
+                Spacer()
+                Toggle("Sync to beat", isOn: Binding(get: { synced }, set: { registry.set(.morphSync, $0 ? 1 : 0) }))
+                    .toggleStyle(.checkbox)
+                    .help("Glide over a number of beats at the detected tempo (falls back to Morph time without one)")
+            }
+            if synced {
+                ParamControl(param: ParameterRegistry.definition(.morphDivision), value: registry.binding(for: .morphDivision))
+            } else {
+                ParamControl(param: ParameterRegistry.definition(.morphTime), value: registry.binding(for: .morphTime))
+            }
+            Text(synced || registry.value(.morphTime) > 0
+                 ? "Presets glide into each other. Menus, switches and Count change halfway. Shift-click a preset to jump straight to it."
+                 : "Presets switch at once. Raise Morph time to glide between them.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

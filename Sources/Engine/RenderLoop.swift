@@ -138,6 +138,10 @@ final class RenderLoop {
         // `base` is what the controls say; `snapshot` is base + this frame's audio modulation.
         var base = params.get()
         var snapshot = base
+        // Preset morph (M4.1): `target` is what the controls say; `base` glides toward it.
+        var target = base
+        var morph: (from: ParamSnapshot, elapsed: Double, duration: Double)?
+        var lastMorphID = base.morph?.id ?? 0
         var videoSource: (any VideoSource)?
         var videoFrame: VideoFrame?
         let videoDiag = VideoFrameDiagnostics.enabled ? VideoFrameDiagnostics() : nil
@@ -180,7 +184,7 @@ final class RenderLoop {
 
         while running.tryGet() ?? true {
             autoreleasepool {
-                if let s = params.tryGet() { base = s }
+                if let s = params.tryGet() { target = s }
                 if let v = video.tryGet(), v !== videoSource {
                     videoSource = v
                     videoFrame = nil
@@ -226,6 +230,24 @@ final class RenderLoop {
                 // Simulation step: time since the previous frame, capped so a stall can't explode springs.
                 let simDt = Float(min(FrameClock.seconds(ticks: cpuStart - lastFrameTime), 1.0 / 20.0))
                 // Audio: drain what arrived since the last frame (lock-free), then modulation.
+                if let m = target.morph, m.id != lastMorphID {
+                    lastMorphID = m.id
+                    let duration = m.duration(bpm: Double(audioMeter.tempoState.bpm))
+                    // From wherever the look is now, even partway through another morph.
+                    morph = duration > 0.01 ? (base, 0, duration) : nil
+                }
+                if let m = morph {
+                    let elapsed = m.elapsed + Double(simDt)
+                    if elapsed >= m.duration {
+                        morph = nil
+                        base = target
+                    } else {
+                        morph = (m.from, elapsed, m.duration)
+                        base = Morph.blend(from: m.from, to: target, t: Morph.ease(elapsed / m.duration))
+                    }
+                } else {
+                    base = target
+                }
                 audioMeter.update(dt: simDt, settings: BandSettings(base), tempo: TempoSettings(base))
                 if let tap = pendingTap.tryExchange(nil), let tap {
                     audioMeter.alignBeat(secondsAgo: Float(FrameClock.seconds(ticks: cpuStart &- min(tap, cpuStart))))

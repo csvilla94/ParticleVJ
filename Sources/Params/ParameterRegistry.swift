@@ -18,6 +18,8 @@ final class ParameterRegistry: ObservableObject {
 
     @Published private(set) var values: [Float]
     private var version: UInt64 = 0
+    /// The latest morph request, carried by every published snapshot (see ParamSnapshot.morph).
+    private var morph: MorphSpec?
 
     /// Read by the render thread with `tryGet()`.
     nonisolated let snapshotBox: TryLockBox<ParamSnapshot>
@@ -39,8 +41,11 @@ final class ParameterRegistry: ObservableObject {
     }
 
     /// Sets several at once (a preset) and publishes a single snapshot, so the render thread
-    /// never sees half of a change.
-    func set(_ newValues: [ParamID: Float]) {
+    /// never sees half of a change. With a duration, the render thread glides to them (M4.1).
+    func set(_ newValues: [ParamID: Float], morphSeconds: Float = 0, morphBeats: Float = 0) {
+        if morphSeconds > 0 || morphBeats > 0 {
+            morph = MorphSpec(id: (morph?.id ?? 0) &+ 1, seconds: morphSeconds, beats: morphBeats)
+        }
         var next = values
         for (id, v) in newValues {
             let i = Self.index(of: id)
@@ -58,10 +63,10 @@ final class ParameterRegistry: ObservableObject {
         publish()
     }
 
-    func snapshot() -> ParamSnapshot { ParamSnapshot(values: values, version: version) }
+    func snapshot() -> ParamSnapshot { ParamSnapshot(values: values, version: version, morph: morph) }
 
     private func publish() {
         version &+= 1
-        snapshotBox.set(ParamSnapshot(values: values, version: version))
+        snapshotBox.set(ParamSnapshot(values: values, version: version, morph: morph))
     }
 }

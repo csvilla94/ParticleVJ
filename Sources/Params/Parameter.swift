@@ -152,6 +152,9 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case lightAmbient = "light.ambient"
     case particleCubeSpin = "particles.cubeSpin"
     case cameraTurntable = "camera.turntable"
+    case morphTime = "morph.time"
+    case morphSync = "morph.sync"
+    case morphDivision = "morph.division"
     case layersMidSize = "layers.mid.size"
     case layersMidLight = "layers.mid.light"
     case layersMidMotion = "layers.mid.motion"
@@ -492,6 +495,12 @@ extension Parameter {
         Parameter(.cameraPanY, name: "Pan Y", range: -2...2, default: 0, modulatable: true),
         // Orbit: an Ableton-style LFO on Angle and Tilt, on by default and very subtle (±1.5°,
         // one circle every 20 s). Phase 90° = circle, 0° = diagonal line, between = ellipse.
+        // Preset morph (M4.1): loading a preset glides there over Morph time (0 = instant), or over
+        // a number of beats when synced to the tempo. Not part of a preset.
+        Parameter(.morphTime, name: "Morph time", range: 0...30, default: 0, unit: .seconds, modulatable: false),
+        Parameter(.morphSync, name: "Sync to beat", range: 0...1, default: 0, modulatable: false, kind: .toggle),
+        Parameter(.morphDivision, name: "Morph over", range: 0.25...32, default: 4, modulatable: false,
+                  kind: .choice(BeatDivision.choices)),
         // Turntable (M3.4, reference 3): the camera keeps circling the frame, degrees per second.
         Parameter(.cameraTurntable, name: "Turntable", range: -90...90, default: 0, unit: .degrees, modulatable: true),
         Parameter(.cameraLFODepth, name: "Orbit depth", range: 0...20, default: 1.5, unit: .degrees,
