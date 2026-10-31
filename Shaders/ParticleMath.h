@@ -30,4 +30,22 @@ static inline float cloudFade(uint id, float birth, constant ParticleUniforms &u
     return f * f * (3.0 - 2.0 * f);
 }
 
+// Depth layers: how much a depth (0 far .. 1 near) belongs to the background, middle and
+// foreground (x, y, z; they sum to 1), with soft boundaries.
+static inline float3 layerWeights(float depth, constant ParticleUniforms &u) {
+    float soft = metal::max(u.layerSoftness, 0.001) * 0.5;
+    float far = u.layerFar;
+    float near = metal::max(u.layerNear, far);
+    float back = 1.0 - metal::smoothstep(far - soft, far + soft, depth);
+    float front = metal::smoothstep(near - soft, near + soft, depth);
+    float mid = metal::saturate(1.0 - back - front);
+    return float3(back, mid, front) / metal::max(back + mid + front, 0.0001);
+}
+
+// The AI depth map value at a home position (the map covers homeRect).
+static inline float sampleDepthMap(metal::texture2d<float> depthMap, float2 home, constant ParticleUniforms &u) {
+    constexpr metal::sampler s(metal::filter::linear, metal::address::clamp_to_edge);
+    return depthMap.sample(s, (home - u.homeRect.xy) / u.homeRect.zw, metal::level(0)).r;
+}
+
 #endif

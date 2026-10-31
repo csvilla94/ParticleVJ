@@ -142,17 +142,33 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
     float visible = u.threshold <= 0.0 ? 1.0
         : smoothstep(u.threshold, u.threshold + max(u.thresholdSoftness, 0.001), perceptual);
 
+    // AI depth at the home (0 far .. 1 near), read when it sets Z or the layers use it.
+    bool haveMap = u.depthSource == DepthSourceAI || u.layersOn;
+    float mapDepth = haveMap ? sampleDepthMap(depthMap, p.home, u) : 0.0;
+    // Depth layers: which of background / middle / foreground this particle is in picks
+    // whether it shows and scales its light and motion (its size is scaled when drawn).
+    float layerLight = 1.0;
+    float motion = 1.0;
+    float push = 0.0;
+    if (u.layersOn) {
+        float3 w = layerWeights(mapDepth, u);
+        visible *= dot(w, u.layerShow.xyz);
+        layerLight = dot(w, u.layerLight.xyz);
+        motion = dot(w, u.layerMotion.xyz);
+        push = dot(w, u.layerPush.xyz);
+    }
+
     // Displacement: each particle orbits its home in its own direction, further when brighter.
     float seed = p.velSeed.w;
     float angle = seed * 6.2831853 + u.time * (0.5 + seed);
     float aspect = u.outputSize.x / u.outputSize.y;
     float2 dir = float2(cos(angle) / aspect, sin(angle));
-    float2 target = p.home + dir * (u.displacement * 0.05 * (0.25 + lum));
+    float2 target = p.home + dir * (u.displacement * motion * 0.05 * (0.25 + lum));
     // Low fidelity: each particle drifts slowly around home on its own path (up to ~3% of
     // the frame), so the picture loosens into a cloud; at full fidelity it holds crisp.
     float2 wander = float2(sin(u.time * (0.3 + seed * 0.7) + seed * 40.0) / aspect,
                            cos(u.time * (0.4 + fract(seed * 7.3) * 0.6) + seed * 17.0));
-    target += wander * (u.looseness * 0.03);
+    target += wander * (u.looseness * motion * 0.03);
 
     // Depth (reference 1): brightness plus animated noise, scaled into Z. The noise drifts
     // through its third dimension over time, so depth pulses in waves across the picture.
@@ -161,13 +177,8 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
     float aspectX = u.outputSize.x / u.outputSize.y;
     float n = valueNoise(float3(p.home.x * aspectX * u.depthNoiseScale, p.home.y * u.depthNoiseScale,
                                 u.time * u.depthNoiseSpeed));
-    float baseDepth = perceptual;
-    if (u.depthSource == DepthSourceAI) {
-        constexpr sampler depthSampler(filter::linear, address::clamp_to_edge);
-        float2 depthUV = (p.home - u.homeRect.xy) / u.homeRect.zw;
-        baseDepth = depthMap.sample(depthSampler, depthUV, level(0)).r;
-    }
-    float targetZ = (baseDepth + u.depthNoise * n) * u.depthAmount;
+    float baseDepth = u.depthSource == DepthSourceAI ? mapDepth : perceptual;
+    float targetZ = (baseDepth + u.depthNoise * n) * u.depthAmount + push;
 
     float3 pos = p.posLife.xyz;
     float3 vel = p.velSeed.xyz;
@@ -192,7 +203,7 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
         float3 at = float3((target.x + vel.x) * aspect, target.y + vel.y, targetZ + vel.z);
         float3 flow = curlNoise(at * u.turbulenceFrequency + float3(0.0, 0.0, u.time * u.turbulenceSpeed));
         // Field is y-up in output heights; offsets are output UV (x across, y down) and heights.
-        vel += float3(flow.x / aspect, -flow.y, flow.z) * (u.turbulence * u.dt);
+        vel += float3(flow.x / aspect, -flow.y, flow.z) * (u.turbulence * motion * u.dt);
         pos = target3 + vel;
         // The fade in / out is applied when drawing (ParticleMath.h cloudFade).
     } else {
@@ -207,6 +218,7 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
     switch (u.paletteMapping) {
         case PaletteMappingHeight: t = 1.0 - saturate((pos.y - u.homeRect.y) / u.homeRect.w); break;
         case PaletteMappingSpeed:  t = saturate(length(vel.xy * float2(aspect, 1.0)) * 8.0); break;
+        case PaletteMappingDepth:  t = haveMap ? mapDepth : perceptual; break;
         default:                   t = perceptual; break;
     }
     constexpr sampler paletteSampler(filter::linear, address::clamp_to_edge);
@@ -222,6 +234,8 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
     if (u.edge > 0.0 && u.edgeTint.a > 0.0) {
         color = mix(color, u.edgeTint.rgb * outline, u.edge * u.edgeTint.a);
     }
+
+    color *= layerLight;
 
     p.posLife.xyz = pos;
     p.velSeed.xyz = vel;

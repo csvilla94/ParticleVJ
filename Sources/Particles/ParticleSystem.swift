@@ -51,6 +51,18 @@ struct ParticleSettings {
     var turbulence: Float
     var turbulenceSize: Float
     var turbulenceSpeed: Float
+    var depthFromAI: Bool
+    /// Depth layers; they need the AI depth map, so they're off until one is bound.
+    var layersEnabled: Bool
+    var layerShow: SIMD4<Float>
+    var layerFar: Float
+    var layerNear: Float
+    var layerSoftness: Float
+    /// (background, middle, foreground, unused).
+    var layerSize: SIMD4<Float>
+    var layerLight: SIMD4<Float>
+    var layerMotion: SIMD4<Float>
+    var layerPush: SIMD4<Float>
 
     init(_ snapshot: ParamSnapshot) {
         requestedCount = Int(snapshot[.particleCount])
@@ -101,6 +113,19 @@ struct ParticleSettings {
         turbulence = snapshot[.cloudTurbulence]
         turbulenceSize = snapshot[.cloudTurbulenceSize]
         turbulenceSpeed = snapshot[.cloudTurbulenceSpeed]
+        depthFromAI = snapshot[.depthSource] == Float(DepthSourceAI.rawValue)
+        layersEnabled = snapshot.bool(.layersEnabled)
+        layerShow = (LayerShow(rawValue: snapshot[.layersShow].rounded()) ?? .all).mask
+        layerFar = snapshot[.layersFar]
+        layerNear = snapshot[.layersNear]
+        layerSoftness = snapshot[.layersSoftness]
+        func layers(_ back: ParamID, _ mid: ParamID, _ front: ParamID) -> SIMD4<Float> {
+            SIMD4(snapshot[back], snapshot[mid], snapshot[front], 0)
+        }
+        layerSize = layers(.layersBackSize, .layersMidSize, .layersFrontSize)
+        layerLight = layers(.layersBackLight, .layersMidLight, .layersFrontLight)
+        layerMotion = layers(.layersBackMotion, .layersMidMotion, .layersFrontMotion)
+        layerPush = layers(.layersBackPush, .layersMidPush, .layersFrontPush)
     }
 }
 
@@ -230,7 +255,17 @@ final class ParticleSystem {
         u.depthNoise = settings.depthNoise
         u.depthNoiseScale = settings.depthNoiseScale
         u.depthNoiseSpeed = settings.depthNoiseSpeed
-        u.depthSource = aiDepth ? DepthSourceAI.rawValue : DepthSourceBrightness.rawValue
+        // `aiDepth`: a depth map is bound (for Z, layers, or both).
+        u.depthSource = aiDepth && settings.depthFromAI ? DepthSourceAI.rawValue : DepthSourceBrightness.rawValue
+        u.layersOn = aiDepth && settings.layersEnabled ? 1 : 0
+        u.layerFar = settings.layerFar
+        u.layerNear = settings.layerNear
+        u.layerSoftness = settings.layerSoftness
+        u.layerShow = settings.layerShow
+        u.layerSize = settings.layerSize
+        u.layerLight = settings.layerLight
+        u.layerMotion = settings.layerMotion
+        u.layerPush = settings.layerPush
         // Sprite size is pointSize at the fit distance and scales with 1 / view depth.
         u.fitDistance = settings.camera.fitDistance
         u.edgeTint = settings.edgeColor.tint
@@ -293,7 +328,7 @@ final class ParticleSystem {
 
     /// Draws all live particles as soft points, additively, into the cleared HDR target.
     func encodeDraw(into commandBuffer: MTLCommandBuffer, slot: Int, grid: ParticleGrid,
-                    target: MTLTexture, perf: PerfMonitor) {
+                    target: MTLTexture, depthMap: MTLTexture? = nil, perf: PerfMonitor) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
@@ -305,6 +340,7 @@ final class ParticleSystem {
         enc.setRenderPipelineState(drawPipeline)
         enc.setVertexBuffer(particles, offset: 0, index: Int(BufferIndexParticles.rawValue))
         enc.setVertexBuffer(uniformBuffers[slot], offset: 0, index: Int(BufferIndexParticleUniforms.rawValue))
+        enc.setVertexTexture(depthMap ?? depthPlaceholder, index: Int(TextureIndexDepth.rawValue))
         enc.setFragmentBuffer(uniformBuffers[slot], offset: 0, index: Int(BufferIndexParticleUniforms.rawValue))
         enc.drawPrimitives(type: .point, vertexStart: 0, vertexCount: grid.count)
         enc.endEncoding()

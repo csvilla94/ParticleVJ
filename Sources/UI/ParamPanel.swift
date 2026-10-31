@@ -10,6 +10,7 @@ struct ParamPanel: View {
         ("particles", "Particles"),
         ("cloud", "Living cloud"),
         ("depth", "Depth (3D)"),
+        ("layers", "Depth layers"),
         ("camera", "Camera"),
         ("color", "Color"),
         ("flicker", "Flicker"),
@@ -30,6 +31,10 @@ struct ParamPanel: View {
         ("Living cloud", [.cloudEnabled, .cloudLife, .cloudVariance, .cloudFade, .cloudTurbulence,
                           .cloudTurbulenceSize, .cloudTurbulenceSpeed]),
         ("Depth (3D)", [.depthSource, .depthAmount, .depthNoise, .depthNoiseScale, .depthNoiseSpeed, .depthSmoothing]),
+        ("Depth layers", [.layersEnabled, .layersShow, .layersFar, .layersNear, .layersSoftness,
+                          .layersFrontSize, .layersFrontLight, .layersFrontMotion, .layersFrontPush,
+                          .layersMidSize, .layersMidLight, .layersMidMotion, .layersMidPush,
+                          .layersBackSize, .layersBackLight, .layersBackMotion, .layersBackPush]),
         ("Camera", [.cameraYaw, .cameraPitch, .cameraRoll, .cameraDistance, .cameraFOV, .cameraPanX, .cameraPanY]),
         ("Orbit", [.cameraLFODepth, .cameraLFORate, .cameraLFOSync, .cameraLFODivision, .cameraLFOShape, .cameraLFOPhase]),
         ("Color", [.colorPalette, .colorMapping, .colorPreservation]),
@@ -56,6 +61,10 @@ struct ParamPanel: View {
                             SyphonNameField()
                         }
                         if section.title == "Depth (3D)", registry.value(.depthSource) == Float(DepthSourceAI.rawValue) {
+                            AIDepthStatus()
+                        }
+                        if section.title == "Depth layers", registry.value(.layersEnabled) >= 0.5,
+                           registry.value(.depthSource) != Float(DepthSourceAI.rawValue) {
                             AIDepthStatus()
                         }
                     }
@@ -116,7 +125,9 @@ struct ParamPanel: View {
     private func isActive(_ id: ParamID) -> Bool {
         switch id {
         case .colorMapping, .colorPreservation: return registry.value(.colorPalette) >= 0.5
-        case .depthSmoothing: return registry.value(.depthSource) == Float(DepthSourceAI.rawValue)
+        case .depthSmoothing:
+            return registry.value(.depthSource) == Float(DepthSourceAI.rawValue) || registry.value(.layersEnabled) >= 0.5
+        case _ where id.group == "layers" && id != .layersEnabled: return registry.value(.layersEnabled) >= 0.5
         case .particleEdgeStrength, .particleEdgeColor: return registry.value(.particleEdge) > 0
         case .bloomThreshold, .bloomRadius: return registry.value(.bloomAmount) > 0
         case .filmGrainSize: return registry.value(.filmGrain) > 0

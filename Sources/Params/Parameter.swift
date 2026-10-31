@@ -119,6 +119,23 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case audioHighAttack = "audio.high.attack"
     case audioHighRelease = "audio.high.release"
     case audioHighSmoothing = "audio.high.smoothing"
+    case layersEnabled = "layers.enabled"
+    case layersShow = "layers.show"
+    case layersFar = "layers.far"
+    case layersNear = "layers.near"
+    case layersSoftness = "layers.softness"
+    case layersBackSize = "layers.back.size"
+    case layersBackLight = "layers.back.light"
+    case layersBackMotion = "layers.back.motion"
+    case layersBackPush = "layers.back.push"
+    case layersMidSize = "layers.mid.size"
+    case layersMidLight = "layers.mid.light"
+    case layersMidMotion = "layers.mid.motion"
+    case layersMidPush = "layers.mid.push"
+    case layersFrontSize = "layers.front.size"
+    case layersFrontLight = "layers.front.light"
+    case layersFrontMotion = "layers.front.motion"
+    case layersFrontPush = "layers.front.push"
 }
 
 /// Values of `output.fit`.
@@ -347,10 +364,11 @@ extension Parameter {
                       + HalloweenPalettes.all.enumerated().map {
                           ParamChoice(value: Float($0.offset + 1), label: $0.element.name)
                       })),
-        Parameter(.colorMapping, name: "Mapping", range: 0...2, default: 0, modulatable: false,
+        Parameter(.colorMapping, name: "Mapping", range: 0...3, default: 0, modulatable: false,
                   kind: .choice([ParamChoice(value: 0, label: "Brightness"),
                                  ParamChoice(value: 1, label: "Height"),
-                                 ParamChoice(value: 2, label: "Speed")])),
+                                 ParamChoice(value: 2, label: "Speed"),
+                                 ParamChoice(value: Float(PaletteMappingDepth.rawValue), label: "Depth")])),
         // With a palette chosen: 1 = the clip's own colors, 0 = fully palette-colored.
         Parameter(.colorPreservation, name: "Color preservation", range: 0...1, default: 0.25,
                   modulatable: true),
@@ -375,6 +393,29 @@ extension Parameter {
         Parameter(.cloudTurbulence, name: "Turbulence", range: 0...0.3, default: 0.03, modulatable: true),
         Parameter(.cloudTurbulenceSize, name: "Turbulence size", range: 0.02...1, default: 0.12, modulatable: true),
         Parameter(.cloudTurbulenceSpeed, name: "Turbulence speed", range: 0...2, default: 0.2, modulatable: true),
+        // Depth layers (owner request, 2026-10-31): the AI depth map splits the picture into
+        // background / middle / foreground by real distance, not brightness. Show picks which
+        // parts appear; each layer has its own Size, Brightness, Motion and Push (extra depth,
+        // for more parallax between layers). On = AI depth runs even if Z uses brightness.
+        Parameter(.layersEnabled, name: "Depth layers", range: 0...1, default: 0, modulatable: false, kind: .toggle),
+        Parameter(.layersShow, name: "Show", range: 0...Float(LayerShow.allCases.count - 1),
+                  default: LayerShow.all.rawValue, modulatable: false,
+                  kind: .choice(LayerShow.allCases.map { ParamChoice(value: $0.rawValue, label: $0.label) })),
+        Parameter(.layersFar, name: "Background up to", range: 0...1, default: 0.33, modulatable: true),
+        Parameter(.layersNear, name: "Foreground from", range: 0...1, default: 0.66, modulatable: true),
+        Parameter(.layersSoftness, name: "Layer softness", range: 0.01...0.5, default: 0.1, modulatable: true),
+        Parameter(.layersFrontSize, name: "Foreground size", range: 0.25...4, default: 1, modulatable: true),
+        Parameter(.layersFrontLight, name: "Foreground brightness", range: 0...3, default: 1, modulatable: true),
+        Parameter(.layersFrontMotion, name: "Foreground motion", range: 0...4, default: 1, modulatable: true),
+        Parameter(.layersFrontPush, name: "Foreground push", range: -1...1, default: 0, modulatable: true),
+        Parameter(.layersMidSize, name: "Middle size", range: 0.25...4, default: 1, modulatable: true),
+        Parameter(.layersMidLight, name: "Middle brightness", range: 0...3, default: 1, modulatable: true),
+        Parameter(.layersMidMotion, name: "Middle motion", range: 0...4, default: 1, modulatable: true),
+        Parameter(.layersMidPush, name: "Middle push", range: -1...1, default: 0, modulatable: true),
+        Parameter(.layersBackSize, name: "Background size", range: 0.25...4, default: 1, modulatable: true),
+        Parameter(.layersBackLight, name: "Background brightness", range: 0...3, default: 1, modulatable: true),
+        Parameter(.layersBackMotion, name: "Background motion", range: 0...4, default: 1, modulatable: true),
+        Parameter(.layersBackPush, name: "Background push", range: -1...1, default: 0, modulatable: true),
         Parameter(.depthSmoothing, name: "AI smoothing", range: 0...1, default: 0.15, unit: .seconds,
                   modulatable: true),
         // Camera: all modulatable so audio can drive them. Angle defaults to 0° (owner, 2026-10-29),
@@ -519,6 +560,36 @@ enum EdgeColor: Float, CaseIterable {
         case .white: return SIMD4(1.4, 1.4, 1.45, 1)
         case .ember: return SIMD4(1.8, 0.55, 0.12, 1)
         case .blood: return SIMD4(1.2, 0.05, 0.03, 1)
+        }
+    }
+}
+
+/// Values of `layers.show`: which depth layers appear.
+enum LayerShow: Float, CaseIterable {
+    case all = 0, foreground = 1, middle = 2, background = 3, foreMiddle = 4, middleBack = 5, foreBack = 6
+
+    var label: String {
+        switch self {
+        case .all: return "All"
+        case .foreground: return "Foreground"
+        case .middle: return "Middle"
+        case .background: return "Background"
+        case .foreMiddle: return "Fore + middle"
+        case .middleBack: return "Middle + back"
+        case .foreBack: return "Fore + back"
+        }
+    }
+
+    /// (background, middle, foreground, unused): 1 = shows.
+    var mask: SIMD4<Float> {
+        switch self {
+        case .all: return SIMD4(1, 1, 1, 0)
+        case .foreground: return SIMD4(0, 0, 1, 0)
+        case .middle: return SIMD4(0, 1, 0, 0)
+        case .background: return SIMD4(1, 0, 0, 0)
+        case .foreMiddle: return SIMD4(0, 1, 1, 0)
+        case .middleBack: return SIMD4(1, 1, 0, 0)
+        case .foreBack: return SIMD4(1, 0, 1, 0)
         }
     }
 }

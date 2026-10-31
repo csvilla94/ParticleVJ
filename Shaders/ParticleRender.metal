@@ -16,6 +16,7 @@ struct PointOut {
 // identical to a flat reconstruction; moving the camera reveals the depth (parallax).
 vertex PointOut particleVertex(const device Particle *particles [[buffer(BufferIndexParticles)]],
                                constant ParticleUniforms &u [[buffer(BufferIndexParticleUniforms)]],
+                               texture2d<float> depthMap [[texture(TextureIndexDepth)]],
                                uint vid [[vertex_id]]) {
     Particle p = particles[vid];
     PointOut out;
@@ -28,7 +29,15 @@ vertex PointOut particleVertex(const device Particle *particles [[buffer(BufferI
     out.position = culled ? float4(-10.0, -10.0, 0.0, 1.0) : clip;
     // Perspective size: nearer particles are bigger. Spacing shrinks with distance at the same
     // rate, so coverage (and the normalization gain) stays valid.
-    out.size = clamp(u.pointSize * u.fitDistance / max(clip.w, 0.01), 1.0, 64.0);
+    float size = u.pointSize * u.fitDistance / max(clip.w, 0.01);
+    // Depth layers: each layer's Size ×. The weight shrinks by the area change so a layer's
+    // light stays the same (like the global Size, whose gain compensates).
+    if (u.layersOn && !culled) {
+        float scale = max(dot(layerWeights(sampleDepthMap(depthMap, p.home, u), u), u.layerSize.xyz), 0.05);
+        size *= scale;
+        fade /= scale * scale;
+    }
+    out.size = clamp(size, 1.0, 64.0);
     // Visibility scales the color but not the weight, so faded particles darken the
     // normalized result instead of being averaged away.
     out.color = p.color.rgb * p.color.a;

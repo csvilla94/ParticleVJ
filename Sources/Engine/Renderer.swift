@@ -167,7 +167,7 @@ final class Renderer {
                                                          aiDepth: depthMap != nil)
         particles.encodeSimulation(into: commandBuffer, slot: slot, grid: grid, homeRect: homeRect,
                                    source: t.sourceLinear, depthMap: depthMap, perf: perf)
-        particles.encodeDraw(into: commandBuffer, slot: slot, grid: grid, target: t.hdr, perf: perf)
+        particles.encodeDraw(into: commandBuffer, slot: slot, grid: grid, target: t.hdr, depthMap: depthMap, perf: perf)
         if particleSettings.bloomAmount > 0 {
             bloom.encode(into: commandBuffer, slot: slot, hdr: t.hdr, targets: t, uniforms: particleUniforms,
                          threshold: particleSettings.bloomThreshold, radius: particleSettings.bloomRadius, perf: perf)

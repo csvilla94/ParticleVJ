@@ -113,6 +113,19 @@ typedef struct {
     float atmosSpeed;          // drift speed multiplier
     float atmosSize;           // speck size multiplier
     float blackout;            // 0..1 fades the whole output to black
+    // Depth layers (owner request, 2026-10-31): the AI depth map splits the picture into
+    // background / middle / foreground, which pick what shows and how each part looks.
+    // Vectors are (background, middle, foreground, unused).
+    PVUInt layersOn;           // 1 = layers on and an AI depth map is bound
+    float layerFar;            // depth (0 far .. 1 near) where background turns into middle
+    float layerNear;           // depth where middle turns into foreground
+    float layerSoftness;       // width of each boundary
+    vector_float4 layerShow;   // 1 = this layer shows, 0 = hidden
+    vector_float4 layerSize;   // sprite size ×
+    vector_float4 layerLight;  // brightness ×
+    vector_float4 layerMotion; // displacement, wander and turbulence ×
+    vector_float4 layerPush;   // extra Z (output heights, + toward the camera): pulls the layers
+                               // apart so moving the camera shows more parallax between them
 } ParticleUniforms;
 
 /// Bloom passes: bright pass from the HDR target, then a separable blur.
@@ -155,6 +168,7 @@ typedef enum {
     PaletteMappingLuminance = 0,
     PaletteMappingHeight = 1,
     PaletteMappingSpeed = 2,
+    PaletteMappingDepth = 3,   // near → light end, far → dark end
 } PaletteMapping;
 
 typedef enum {

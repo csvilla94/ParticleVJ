@@ -274,7 +274,9 @@ final class RenderLoop {
 
                 var depthRequest: DepthFrameRequest?
                 var depthCapture: (estimator: DepthEstimator, sourceID: Int)?
-                depthWanted = mode == .particles && snapshot[.depthSource] == Float(DepthSourceAI.rawValue)
+                // Depth layers use the AI map too, even when Z comes from brightness.
+                depthWanted = mode == .particles
+                    && (snapshot[.depthSource] == Float(DepthSourceAI.rawValue) || snapshot.bool(.layersEnabled))
                 if depthWanted, let estimator = depthEstimator {
                     estimator.activate()
                     let key = DepthSourceKey(video: videoSource.map { ObjectIdentifier($0) },
