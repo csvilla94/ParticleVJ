@@ -11,12 +11,13 @@ struct SourcePanel: View {
     @State private var scrubbing = false
 
     /// Every box in this panel, for ⌘-click collapse / expand all.
-    static let boxTitles = ["Source", "Audio", "Tempo", "Bands", "Modulation", "MIDI"]
+    static let boxTitles = ["Source", "Clips", "Audio", "Tempo", "Bands", "Modulation", "MIDI"]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 PanelBox(title: "Source", group: Self.boxTitles) { source }
+                PanelBox(title: "Clips", group: Self.boxTitles) { ClipsPanel() }
                 PanelBox(title: "Audio", group: Self.boxTitles) { AudioPanel() }
                 if audio.choice != .none {
                     PanelBox(title: "Tempo", group: Self.boxTitles) { TempoControls() }

@@ -19,6 +19,7 @@ final class AppState: ObservableObject {
     let presets: PresetStore
     let randomizer: LookRandomizer
     let midi: MIDIController
+    let clips = ClipLibrary()
     /// The render loop's stats, refreshed ~30× a second. Its own object, so only the views
     /// that show live values re-render that often (the whole window did, making sliders lag).
     let live = LiveStats()
