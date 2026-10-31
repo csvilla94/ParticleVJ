@@ -272,3 +272,50 @@ All measured with the owner's own ParticleVJ running at 4K 60 on the same GPU, s
 - **Tried and rejected:** discarding the transparent corners of round sprites. Alternating benchmark runs were no faster and slightly slower (1M: 1.52 / 1.73 ms without vs 1.65 / 1.97 ms with). On Apple GPUs a discard costs about as much as the blend it saves.
 - **Stats log** gained per-pass columns (`source_ms … preview_ms`).
 - Remaining cost is dominated by **drawing** (~3 ms at 4K / 1M / 2.5 px): fragment blending into the HDR target, which scales with particle count × sprite area. Lower Count or Size, or 1440p output, are the levers; that's by design.
+
+## M4.6 GPU profiling pass (2026-10-31)
+
+Release build, 4K output (3840×2160), the owner's own ParticleVJ running at the same time. Raw data in `docs/benchmarks/m4.6-*.csv`.
+
+### Looks
+
+- **Default:** a 1080p clip, defaults.
+- **Shades:** the owner's "Shades (ref 4)" preset values: cloud, bloom, film grain / scratches / specks, ash, flicker, edges.
+- **Heavy post:** depth layers with AI depth, trails 0.6, tilt-shift 12 px, image mask 0.5, bloom, cloud, background.
+- **Cubes:** lit cubes, turntable.
+
+### Uncapped (`--benchmark-quick`, test signal, GPU at full clock), 1M particles
+
+| Look | fps | Frame ms | % of 12 ms used |
+|---|---|---|---|
+| Default | 485 | 2.06 | 17 % |
+| Shades | 345 | 2.90 | 24 % |
+| Cubes (lit) | 271 | 3.70 | 31 % |
+| Heavy post | 242 | 4.14 | 35 % |
+
+All four leave at least 65 % of the budget, against a target of 40 %. Heavy post at 2M particles: 7.2 ms of summed pass time, 12.5 ms worst frame.
+
+Heavy post per pass at 1M (ms; the passes overlap, so they add up to more than the frame time): source 0.12, mips 0.16, simulate 0.29, draw 1.98, post prep 0.73, bloom 0.80, trails 0.78, tonemap 0.49.
+
+### Live, capped at 60 fps (`PVJ_STATS_LOG`, 1080p clip)
+
+All looks held 60 fps. GPU work read 5.6 / 6.2 / 6.9 / 3.1 ms (Default / Shades / Heavy / Cubes, 1M; Cubes 250k), with the Shades tonemap between 1.5 and 2.2 ms across runs of the same build. At 60 fps the GPU is mostly idle and clocks down, so every pass reads 2–3× its full-clock cost, and the readings jump by ±0.5 ms between runs. Use these to check that a look holds 60 fps; use uncapped runs to compare costs.
+
+### Change: film and atmosphere work per frame, not per pixel
+
+The tonemap hashed the three film scratches and computed each atmosphere layer's drift in every pixel, although they're the same for the whole frame. `FilmFrame` now computes them once on the CPU. Shades look, alternating old / new builds, 4K, tonemap ms:
+
+| Particles | old 1 | new 1 | old 2 | new 2 |
+|---|---|---|---|---|
+| 250k | 0.484 | 0.461 | 0.516 | 0.457 |
+| 1M | 0.513 | 0.443 | 0.510 | 0.456 |
+| 2M | 0.538 | 0.441 | 0.489 | 0.448 |
+
+About 10 % less tonemap time (≈ 0.05 ms). Same look: scratches, specks, grain and embers checked in a captured frame.
+
+### Not changed
+
+- **Drawing** remains the biggest cost (≈ 2 ms at 1M): fragment blending, which scales with Count × sprite area. Lower Count or Size, or 1440p output, are the levers, and the governor (M4.4) pulls them when frames drop.
+- **Shared bloom / tilt-shift downsample:** would save one full HDR read only when both are on, smaller than the run-to-run noise.
+- **Trails** at full resolution cost ≈ 0.8 ms; Trails → Half resolution already exists for heavier scenes.
+

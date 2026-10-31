@@ -1,0 +1,8 @@
+# ParticleVJ benchmark, 2026-10-31 23:06:56 +0000, uncapped GPU-bound, test signal source, no Syphon client, no preview, set: layers.enabled=1 depth.source=1 trails.amount=0.6 tilt.blur=12 mask.amount=0.5 bloom.amount=0.6 cloud.enabled=1 background.brightness=0.2
+particles,width,height,sprite_px,fps,frame_ms,work_ms,work_max_ms,source_ms,mips_ms,sim_ms,draw_ms,tonemap_ms,depth_ms,post_ms,bloom_ms,trails_ms,within_12ms
+99777,3840,2160,3,495.6,2.018,3.014,5.463,0.148,0.174,0.045,0.388,0.466,0.000,0.596,0.540,0.657,yes
+249750,3840,2160,3,403.0,2.481,3.576,6.020,0.124,0.171,0.081,0.702,0.474,0.000,0.632,0.615,0.777,yes
+499260,3840,2160,3,328.5,3.044,4.235,6.305,0.122,0.164,0.132,1.084,0.500,0.000,0.660,0.690,0.883,yes
+999750,3840,2160,3,242.7,4.121,5.356,7.329,0.118,0.163,0.290,1.981,0.491,0.000,0.734,0.800,0.780,yes
+1499808,3840,2160,3,194.8,5.132,6.386,10.541,0.108,0.169,0.434,2.812,0.472,0.000,0.762,0.849,0.780,yes
+1999985,3840,2160,3,168.0,5.953,7.176,12.493,0.110,0.164,0.572,3.518,0.474,0.000,0.736,0.826,0.776,yes

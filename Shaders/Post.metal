@@ -157,14 +157,11 @@ static float imageMask(float2 px, constant ParticleUniforms &u) {
 static float3 atmosphere(float2 px, constant ParticleUniforms &u) {
     float scale = u.outputSize.y / 1080.0;
     bool embers = u.atmosStyle == AtmosStyleEmbers;
-    float t = u.time * u.atmosSpeed;
     float3 light = float3(0.0);
     for (int layer = 0; layer < 3; layer++) {
         float near = 1.0 + float(layer) * 0.7;          // nearer layers: bigger, faster
         float cell = 46.0 * scale * near;
-        float2 drift = float2(0.35 * sin(t * 0.4 + float(layer) * 2.1),
-                              (embers ? -1.0 : 1.0) * (0.25 + 0.2 * float(layer))) * t;
-        float2 p = px / cell - drift;
+        float2 p = px / cell - u.atmosDrift[layer];
         float2 c = floor(p);
         float4 h = hash42(c + float2(17.0 * float(layer), 3.0));
         if (h.z > u.atmosAmount * 0.85) continue;        // density
@@ -196,14 +193,13 @@ static float3 film(float3 encoded, float2 px, constant ParticleUniforms &u) {
     }
     if (u.scratches > 0.0) {
         // Up to 3 scratches per frame, each a thin line at a random x, sometimes not full height.
+        // Where they are this frame comes from the CPU (FilmFrame).
         for (int i = 0; i < 3; i++) {
-            float4 h = hash42(float2(frame, float(i) * 7.0));
-            if (h.x > u.scratches * 0.6) continue;
-            float x = h.y * u.outputSize.x;
-            float width = (1.0 + 2.0 * h.z) * scale;
-            float line = smoothstep(width, 0.0, abs(px.x - x));
-            float span = step(abs(px.y / u.outputSize.y - h.w), 0.25 + 0.75 * h.z);
-            encoded += line * span * (h.z > 0.5 ? 0.45 : -0.45);
+            float4 l = u.scratchLine[i];
+            if (l.y == 0.0) continue;
+            float line = smoothstep(abs(l.y), 0.0, abs(px.x - l.x));
+            float span = abs(px.y / u.outputSize.y - l.z) <= l.w ? 1.0 : 0.0;
+            encoded += line * span * (l.y > 0.0 ? 0.45 : -0.45);
         }
     }
     if (u.specks > 0.0) {

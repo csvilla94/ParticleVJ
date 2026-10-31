@@ -383,6 +383,10 @@ final class ParticleSystem {
         u.atmosStyle = settings.atmosStyle.rawValue
         u.atmosSpeed = settings.atmosSpeed
         u.atmosSize = settings.atmosSize
+        let lines = FilmFrame.scratchLines(time: time, outputSize: outputSize, scratches: settings.scratches)
+        u.scratchLine = (lines[0], lines[1], lines[2])
+        let drift = FilmFrame.atmosDrift(time: time, speed: settings.atmosSpeed, embers: settings.atmosStyle == AtmosStyleEmbers)
+        u.atmosDrift = (drift[0], drift[1], drift[2])
         u.blackout = settings.blackout
         u.flickerLevel = settings.flicker.level
         u.shadowCenter = settings.flicker.center

@@ -1,0 +1,8 @@
+# ParticleVJ benchmark, 2026-10-31 23:05:55 +0000, uncapped GPU-bound, test signal source, no Syphon client, no preview, set: particles.shape=2 light.enabled=1 camera.turntable=0.2
+particles,width,height,sprite_px,fps,frame_ms,work_ms,work_max_ms,source_ms,mips_ms,sim_ms,draw_ms,tonemap_ms,within_12ms
+99777,3840,2160,3,1152.6,0.868,0.818,1.645,0.136,0.166,0.040,0.251,0.226,yes
+249750,3840,2160,3,788.7,1.268,1.252,2.066,0.126,0.167,0.074,0.603,0.282,yes
+499260,3840,2160,3,477.2,2.096,2.071,2.958,0.124,0.186,0.127,1.334,0.299,yes
+999750,3840,2160,3,270.5,3.697,3.657,4.631,0.122,0.198,0.284,2.807,0.246,yes
+1499808,3840,2160,3,181.6,5.508,5.453,6.404,0.123,0.205,0.438,4.425,0.262,yes
+1999985,3840,2160,3,128.7,7.770,7.721,8.681,0.123,0.213,0.583,6.544,0.259,yes

@@ -149,6 +149,11 @@ typedef struct {
     float cubeSpin;            // each cube's tumble, turns per second
     float _pad2;
     float _pad3;
+    // Set once per frame on the CPU (M4.6) instead of in every pixel. Film scratches:
+    // (x px, width px, y center 0..1, reach 0..1); width > 0 light, < 0 dark, 0 = none.
+    vector_float4 scratchLine[3];
+    vector_float2 atmosDrift[3]; // each atmosphere layer's offset, in cells
+    vector_float2 _pad4;
 } ParticleUniforms;
 
 

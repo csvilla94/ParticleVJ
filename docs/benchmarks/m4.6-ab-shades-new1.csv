@@ -1,0 +1,8 @@
+# ParticleVJ benchmark, 2026-10-31 23:03:49 +0000, uncapped GPU-bound, test signal source, no Syphon client, no preview, set: atmos.amount=0.35 atmos.size=1.2 bloom.amount=0.6 bloom.radius=2 bloom.threshold=0.55 color.palette=6 film.grain=0.45 film.scratches=0.35 film.specks=0.5 flicker.enabled=1 flicker.amount=0.35
+particles,width,height,sprite_px,fps,frame_ms,work_ms,work_max_ms,source_ms,mips_ms,sim_ms,draw_ms,tonemap_ms,within_12ms
+99777,3840,2160,3,879.8,1.137,1.122,1.560,0.104,0.184,0.033,0.169,0.433,yes
+249750,3840,2160,3,700.3,1.428,1.409,2.100,0.108,0.188,0.068,0.333,0.461,yes
+499260,3840,2160,3,602.4,1.660,1.638,2.186,0.102,0.164,0.111,0.621,0.432,yes
+999750,3840,2160,3,406.0,2.463,2.421,3.139,0.111,0.187,0.265,1.228,0.443,yes
+1499808,3840,2160,3,321.4,3.112,3.086,3.698,0.099,0.148,0.411,1.826,0.431,yes
+1999985,3840,2160,3,249.8,4.003,3.979,5.110,0.099,0.150,0.567,2.534,0.441,yes
