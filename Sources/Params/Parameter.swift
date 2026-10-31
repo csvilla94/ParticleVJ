@@ -133,6 +133,15 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case trailsBlur = "trails.blur"
     case trailsMode = "trails.mode"
     case trailsHalfRes = "trails.halfRes"
+    case backgroundHue = "background.hue"
+    case backgroundSaturation = "background.saturation"
+    case backgroundBrightness = "background.brightness"
+    case maskAmount = "mask.amount"
+    case maskScale = "mask.scale"
+    case maskSpeed = "mask.speed"
+    case tiltBlur = "tilt.blur"
+    case tiltPosition = "tilt.position"
+    case tiltWidth = "tilt.width"
     case layersMidSize = "layers.mid.size"
     case layersMidLight = "layers.mid.light"
     case layersMidMotion = "layers.mid.motion"
@@ -398,6 +407,18 @@ extension Parameter {
         Parameter(.cloudTurbulence, name: "Turbulence", range: 0...0.3, default: 0.03, modulatable: true),
         Parameter(.cloudTurbulenceSize, name: "Turbulence size", range: 0.02...1, default: 0.12, modulatable: true),
         Parameter(.cloudTurbulenceSpeed, name: "Turbulence speed", range: 0...2, default: 0.2, modulatable: true),
+        // Post FX (M3.3, references 2 and 3). Background: a color under the particles (Brightness 0
+        // = black, off). Image mask: the solid source image shows through slow noise patches
+        // (Amount ≈ share of the frame). Tilt-shift: sharp band, blur growing above and below it.
+        Parameter(.backgroundBrightness, name: "Brightness", range: 0...1, default: 0, modulatable: true),
+        Parameter(.backgroundHue, name: "Hue", range: 0...360, default: 25, unit: .degrees, modulatable: true),
+        Parameter(.backgroundSaturation, name: "Saturation", range: 0...1, default: 0.9, modulatable: true),
+        Parameter(.maskAmount, name: "Amount", range: 0...1, default: 0, modulatable: true),
+        Parameter(.maskScale, name: "Scale", range: 0.5...10, default: 2, modulatable: true),
+        Parameter(.maskSpeed, name: "Speed", range: 0...2, default: 0.3, modulatable: true),
+        Parameter(.tiltBlur, name: "Blur", range: 0...40, default: 0, unit: .pixels, modulatable: true),
+        Parameter(.tiltPosition, name: "Band position", range: 0...1, default: 0.5, modulatable: true),
+        Parameter(.tiltWidth, name: "Band width", range: 0...1, default: 0.3, modulatable: true),
         // Feedback trails (M3.2, reference 2): movement leaves soft streaks that fade. Decay is how
         // much of the trail is left after each 60 fps frame (0.95 ≈ 0.2 s, 0.999 ≈ 11 s to halve),
         // Blur softens it as it fades. Over: trails on top; Under: only in empty space.

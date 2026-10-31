@@ -44,6 +44,7 @@ final class Renderer {
     private let depth: DepthPass
     private let bloom: BloomPass
     private let trails: TrailsPass
+    private let postPrep: PostPrepPass
     /// What the source texture (and its mips) currently hold, so an unchanged picture isn't
     /// redrawn: a 30 fps clip at 60 fps output repeats every other frame, a still never changes.
     /// The video texture is held strongly so identity can't be confused with a reused address.
@@ -61,6 +62,7 @@ final class Renderer {
         depth = try DepthPass(device: device, library: gpu.library)
         bloom = try BloomPass(device: device, library: gpu.library)
         trails = try TrailsPass(device: device, library: gpu.library)
+        postPrep = try PostPrepPass(device: device, library: gpu.library)
 
         sourcePipeline = try Self.makePipeline(device: device, library: gpu.library, label: "Source",
                                                vertex: "fullscreenVertex", fragment: "sourceFragment")
@@ -171,6 +173,11 @@ final class Renderer {
         particles.encodeSimulation(into: commandBuffer, slot: slot, grid: grid, homeRect: homeRect,
                                    source: t.sourceLinear, depthMap: depthMap, perf: perf)
         particles.encodeDraw(into: commandBuffer, slot: slot, grid: grid, target: t.hdr, depthMap: depthMap, perf: perf)
+        if particleSettings.tiltBlur > 0 || particleSettings.maskAmount > 0 {
+            postPrep.encode(into: commandBuffer, slot: slot, hdr: t.hdr, uniforms: particleUniforms,
+                            settings: particleSettings, perf: perf)
+            passes.insert(.post)
+        }
         if particleSettings.bloomAmount > 0 {
             bloom.encode(into: commandBuffer, slot: slot, hdr: t.hdr, targets: t, uniforms: particleUniforms,
                          threshold: particleSettings.bloomThreshold, radius: particleSettings.bloomRadius, perf: perf)
@@ -185,7 +192,8 @@ final class Renderer {
             trails.skip()
         }
         tonemap.encode(into: commandBuffer, slot: slot, hdr: t.hdr, bloom: t.bloomA, trails: trailTexture ?? t.bloomA,
-                       output: t.output, uniforms: particleUniforms, perf: perf)
+                       image: t.sourceLinear, tilt: postPrep.tiltTexture ?? t.bloomA,
+                       maskNoise: postPrep.maskTexture ?? t.bloomA, output: t.output, uniforms: particleUniforms, perf: perf)
         return FrameResult(passes: passes, particleCount: grid.count, usedAIDepth: depthMap != nil)
     }
 
@@ -278,7 +286,8 @@ struct OutputTargets {
         }
         view.label = "Source (linear view)"
         sourceLinear = view
-        hdr = try make(Renderer.hdrPixelFormat, mipmapped: false, usage: [.renderTarget, .shaderRead], label: "HDR accumulation")
+        hdr = try make(Renderer.hdrPixelFormat, mipmapped: false, usage: [.renderTarget, .shaderRead],
+                       label: "HDR accumulation")
         func makeBloom(_ label: String) throws -> MTLTexture {
             let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: max(1, width / 4),
                                                                 height: max(1, height / 4), mipmapped: false)

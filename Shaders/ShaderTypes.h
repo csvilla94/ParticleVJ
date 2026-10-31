@@ -129,7 +129,17 @@ typedef struct {
     // Feedback trails (M3.2), composited in the tonemap.
     float trailAmount;         // 0 = off (no trail pass), 1 = full trails
     PVUInt trailMode;          // TrailMode
+    // Post FX (M3.3), in the tonemap.
+    vector_float4 background;  // rgb: linear color screened under the light (black = off)
+    float maskAmount;          // 0..1 share of the frame where the solid image shows through (0 = off)
+    float maskScale;           // noise patches across the frame height
+    float maskSpeed;           // how fast the patches move
+    PVUInt tiltOn;             // 1 = tilt-shift: blend toward the blurred copy outside the band
+    float tiltPosition;        // band center, 0 top .. 1 bottom
+    float tiltWidth;           // sharp band height, fraction of the frame
+    float _pad1;
 } ParticleUniforms;
+
 
 /// Feedback trails update (M3.2): trail = max(light now, blurred previous trail × decay).
 typedef struct {
@@ -205,6 +215,9 @@ typedef enum {
     TextureIndexBloom = 6,       // blurred glow for the tonemap
     TextureIndexTrail = 7,       // feedback trails (written by the trail pass, read by the tonemap)
     TextureIndexTrailPrevious = 8,
+    TextureIndexMaskImage = 9,   // the source image (linear) for the noise mask
+    TextureIndexTilt = 10,       // quarter-resolution blurred particle light (tilt-shift)
+    TextureIndexMaskNoise = 11,  // eighth-resolution noise mask
 } TextureIndex;
 
 #endif /* ShaderTypes_h */

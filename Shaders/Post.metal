@@ -130,6 +130,28 @@ static float4 hash42(float2 p) {
     return fract((p4.xxyz + p4.yzzw) * p4.zywx);
 }
 
+// Smooth value noise in 3D (x, y across the frame, z = time), 0..1.
+static float valueNoise3(float3 p) {
+    float3 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float2 o = float2(i.z * 17.0, i.z * 59.0);
+    float a0 = mix(mix(hash12(i.xy + o), hash12(i.xy + float2(1, 0) + o), f.x),
+                   mix(hash12(i.xy + float2(0, 1) + o), hash12(i.xy + float2(1, 1) + o), f.x), f.y);
+    float2 o1 = o + float2(17.0, 59.0);
+    float a1 = mix(mix(hash12(i.xy + o1), hash12(i.xy + float2(1, 0) + o1), f.x),
+                   mix(hash12(i.xy + float2(0, 1) + o1), hash12(i.xy + float2(1, 1) + o1), f.x), f.y);
+    return mix(a0, a1, f.z);
+}
+
+// Image through a noise mask (reference 2): slow noise patches where the solid source image
+// shows through the particles. Amount is roughly the share of the frame showing it.
+static float imageMask(float2 px, constant ParticleUniforms &u) {
+    float3 p = float3(px / u.outputSize.y * u.maskScale, u.time * u.maskSpeed * 0.25);
+    float n = valueNoise3(p) * 0.65 + valueNoise3(p * 2.03 + 11.0) * 0.35;
+    float edge = 1.0 - u.maskAmount;
+    return smoothstep(edge - 0.12, edge + 0.12, n);
+}
+
 // Atmosphere (reference 4): three parallax layers of specks, one per grid cell, drifting
 // over everything. Ash falls and sways, pale; embers rise, flicker, and glow orange.
 static float3 atmosphere(float2 px, constant ParticleUniforms &u) {
@@ -264,10 +286,26 @@ fragment float4 tonemapFragment(FullscreenOut in [[stage_in]],
                                 constant ParticleUniforms &u [[buffer(BufferIndexParticleUniforms)]],
                                 texture2d<float> hdr [[texture(TextureIndexSource)]],
                                 texture2d<float> bloom [[texture(TextureIndexBloom)]],
-                                texture2d<float> trails [[texture(TextureIndexTrail)]]) {
+                                texture2d<float> trails [[texture(TextureIndexTrail)]],
+                                texture2d<float> image [[texture(TextureIndexMaskImage)]],
+                                texture2d<float> tilt [[texture(TextureIndexTilt)]],
+                                texture2d<float> maskNoise [[texture(TextureIndexMaskNoise)]]) {
     float4 acc = hdr.read(uint2(in.position.xy));
     float3 lit = particleLight(acc, u);
     float2 px = in.position.xy;
+    // Background color (reference 2), screened under the light: it shows wherever the picture
+    // is dark (empty space, faded or thresholded particles) and gives way where it's bright.
+    if (any(u.background.rgb > 0.0)) {
+        lit += u.background.rgb * (1.0 - saturate(lit));
+    }
+    // Tilt-shift (reference 3): sharp inside a horizontal band, easing into a blurred
+    // quarter-resolution copy of the particle light above and below it.
+    if (u.tiltOn != 0) {
+        constexpr sampler s(filter::linear, address::clamp_to_edge);
+        float2 uv = px / u.outputSize;
+        float beyond = max(abs(uv.y - u.tiltPosition) - u.tiltWidth * 0.5, 0.0);
+        lit = mix(lit, tilt.sample(s, uv).rgb, smoothstep(0.0, 0.25, beyond));
+    }
     if (u.trailAmount > 0.0) {
         constexpr sampler s(filter::linear, address::clamp_to_edge);
         float3 trail = trails.sample(s, px / u.outputSize).rgb;
@@ -281,6 +319,13 @@ fragment float4 tonemapFragment(FullscreenOut in [[stage_in]],
     if (u.bloomAmount > 0.0) {
         constexpr sampler s(filter::linear, address::clamp_to_edge);
         lit += bloom.sample(s, px / u.outputSize).rgb * u.bloomAmount;
+    }
+    // The solid source image through moving noise patches, over particles, trails and background.
+    if (u.maskAmount > 0.0) {
+        constexpr sampler s(filter::linear, address::clamp_to_edge);
+        float4 src = image.sample(s, px / u.outputSize, level(0));
+        float mask = maskNoise.sample(s, px / u.outputSize).r;
+        lit = mix(lit, src.rgb * u.exposure * u.opacity, mask * src.a);
     }
     // Flicker: the light level, warming toward a dying-flame orange as it dims, and shadows
     // creeping in from the edges around a drifting light. They close in when it dims.
@@ -332,4 +377,14 @@ fragment float4 previewFragment(PreviewOut in [[stage_in]],
     }
     // Output and drawable are both bgra8Unorm holding sRGB-encoded values: pass through.
     return float4(src.sample(s, in.uv).rgb, 1.0);
+}
+
+// Noise mask, once per frame at eighth resolution (it's smooth); the tonemap samples it.
+kernel void maskNoise(texture2d<float, access::write> out [[texture(TextureIndexMaskNoise)]],
+                      constant ParticleUniforms &u [[buffer(BufferIndexParticleUniforms)]],
+                      uint2 gid [[thread_position_in_grid]]) {
+    uint2 size = uint2(out.get_width(), out.get_height());
+    if (any(gid >= size)) return;
+    float2 px = (float2(gid) + 0.5) / float2(size) * u.outputSize;
+    out.write(float4(imageMask(px, u)), gid);
 }

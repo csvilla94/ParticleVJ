@@ -8,6 +8,7 @@ enum GPUPass: Int, CaseIterable, Sendable {
     case depth
     case simulate
     case particles
+    case post
     case bloom
     case trails
     case tonemap
@@ -20,6 +21,7 @@ enum GPUPass: Int, CaseIterable, Sendable {
         case .depth: return "Depth"
         case .simulate: return "Sim"
         case .particles: return "Draw"
+        case .post: return "Post"
         case .bloom: return "Bloom"
         case .trails: return "Trails"
         case .tonemap: return "Tonemap"

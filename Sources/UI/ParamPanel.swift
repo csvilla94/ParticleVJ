@@ -16,6 +16,9 @@ struct ParamPanel: View {
         ("color", "Color"),
         ("flicker", "Flicker"),
         ("trails", "Trails"),
+        ("tilt", "Tilt-shift"),
+        ("mask", "Image mask"),
+        ("background", "Background"),
         ("bloom", "Bloom"),
         ("film", "Film"),
         ("atmos", "Atmosphere"),
@@ -44,6 +47,9 @@ struct ParamPanel: View {
                      .flickerBlackout]),
         ("Trails", [.trailsAmount, .trailsDecay, .trailsBlur, .trailsMode, .trailsHalfRes]),
         ("Bloom", [.bloomAmount, .bloomThreshold, .bloomRadius]),
+        ("Tilt-shift", [.tiltBlur, .tiltPosition, .tiltWidth]),
+        ("Image mask", [.maskAmount, .maskScale, .maskSpeed]),
+        ("Background", [.backgroundBrightness, .backgroundHue, .backgroundSaturation]),
         ("Film", [.filmGrain, .filmGrainSize, .filmScratches, .filmSpecks]),
         ("Atmosphere", [.atmosAmount, .atmosStyle, .atmosSpeed, .atmosSize]),
         ("Output", [.outputMode, .outputFit, .outputResolution, .outputCustomWidth, .outputCustomHeight,
@@ -137,6 +143,9 @@ struct ParamPanel: View {
         case .particleEdgeStrength, .particleEdgeColor: return registry.value(.particleEdge) > 0
         case .bloomThreshold, .bloomRadius: return registry.value(.bloomAmount) > 0
         case .trailsDecay, .trailsBlur, .trailsMode, .trailsHalfRes: return registry.value(.trailsAmount) > 0
+        case .tiltPosition, .tiltWidth: return registry.value(.tiltBlur) > 0
+        case .maskScale, .maskSpeed: return registry.value(.maskAmount) > 0
+        case .backgroundHue, .backgroundSaturation: return registry.value(.backgroundBrightness) > 0
         case .filmGrainSize: return registry.value(.filmGrain) > 0
         case .atmosStyle, .atmosSpeed, .atmosSize: return registry.value(.atmosAmount) > 0
         case .flickerStyle, .flickerAmount, .flickerSpeed, .flickerShadows, .flickerWarmth:

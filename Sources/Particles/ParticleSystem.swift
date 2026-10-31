@@ -68,6 +68,14 @@ struct ParticleSettings {
     var trailBlur: Float
     var trailMode: TrailMode
     var trailHalfRes: Bool
+    /// Linear RGB; black = off.
+    var background: SIMD3<Float>
+    var maskAmount: Float
+    var maskScale: Float
+    var maskSpeed: Float
+    var tiltBlur: Float      // px at 1080p
+    var tiltPosition: Float
+    var tiltWidth: Float
 
     init(_ snapshot: ParamSnapshot) {
         requestedCount = Int(snapshot[.particleCount])
@@ -136,6 +144,32 @@ struct ParticleSettings {
         trailBlur = snapshot[.trailsBlur]
         trailMode = TrailMode(rawValue: UInt32(snapshot[.trailsMode].rounded()))
         trailHalfRes = snapshot.bool(.trailsHalfRes)
+        background = Self.linearColor(hueDegrees: snapshot[.backgroundHue], saturation: snapshot[.backgroundSaturation],
+                                      brightness: snapshot[.backgroundBrightness])
+        maskAmount = snapshot[.maskAmount]
+        maskScale = snapshot[.maskScale]
+        maskSpeed = snapshot[.maskSpeed]
+        tiltBlur = snapshot[.tiltBlur]
+        tiltPosition = snapshot[.tiltPosition]
+        tiltWidth = snapshot[.tiltWidth]
+    }
+
+    /// HSV (as the sliders show it, perceptual) → linear RGB.
+    static func linearColor(hueDegrees: Float, saturation: Float, brightness: Float) -> SIMD3<Float> {
+        let h = (hueDegrees / 60).truncatingRemainder(dividingBy: 6)
+        let c = brightness * saturation
+        let x = c * (1 - abs(h.truncatingRemainder(dividingBy: 2) - 1))
+        let rgb: SIMD3<Float>
+        switch h {
+        case ..<1: rgb = SIMD3(c, x, 0)
+        case ..<2: rgb = SIMD3(x, c, 0)
+        case ..<3: rgb = SIMD3(0, c, x)
+        case ..<4: rgb = SIMD3(0, x, c)
+        case ..<5: rgb = SIMD3(x, 0, c)
+        default: rgb = SIMD3(c, 0, x)
+        }
+        let encoded = rgb + (brightness - c)
+        return SIMD3(pow(encoded.x, 2.2), pow(encoded.y, 2.2), pow(encoded.z, 2.2))
     }
 }
 
@@ -278,6 +312,13 @@ final class ParticleSystem {
         u.layerPush = settings.layerPush
         u.trailAmount = settings.trailAmount
         u.trailMode = settings.trailMode.rawValue
+        u.background = SIMD4(settings.background, 0)
+        u.maskAmount = settings.maskAmount
+        u.maskScale = settings.maskScale
+        u.maskSpeed = settings.maskSpeed
+        u.tiltOn = settings.tiltBlur > 0 ? 1 : 0
+        u.tiltPosition = settings.tiltPosition
+        u.tiltWidth = settings.tiltWidth
         // Sprite size is pointSize at the fit distance and scales with 1 / view depth.
         u.fitDistance = settings.camera.fitDistance
         u.edgeTint = settings.edgeColor.tint
