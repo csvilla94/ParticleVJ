@@ -10,16 +10,19 @@ struct SourcePanel: View {
     @State private var scrubValue: Double = 0
     @State private var scrubbing = false
 
+    /// Every box in this panel, for ⌘-click collapse / expand all.
+    static let boxTitles = ["Source", "Audio", "Tempo", "Bands", "Modulation"]
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                PanelBox(title: "Source") { source }
-                PanelBox(title: "Audio") { AudioPanel() }
+                PanelBox(title: "Source", group: Self.boxTitles) { source }
+                PanelBox(title: "Audio", group: Self.boxTitles) { AudioPanel() }
                 if audio.choice != .none {
-                    PanelBox(title: "Tempo") { TempoControls() }
-                    PanelBox(title: "Bands") { BandsPanel() }
+                    PanelBox(title: "Tempo", group: Self.boxTitles) { TempoControls() }
+                    PanelBox(title: "Bands", group: Self.boxTitles) { BandsPanel() }
                 }
-                PanelBox(title: "Modulation") { ModulationPanel() }
+                PanelBox(title: "Modulation", group: Self.boxTitles) { ModulationPanel() }
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -335,6 +335,12 @@ Original list: curl-noise turbulence → disintegration → trails → bloom →
 - **Fade:** the renderer computes it (`Shaders/ParticleMath.h`) and scales the particle's weight as well as its color, so fading particles thin the image instead of darkening it (the threshold mask still darkens).
 - Off, the spring path is untouched (today's look). Captures: `docs/screenshots/m3.1-cloud-front.png` (defaults, straight on) and `m3.1-cloud-angle-turbulence008.png` (default angle, Turbulence 0.08: the image dissolves into swirling smoke). Cost: `docs/BENCHMARKS.md` § M3.1.
 
+**Feedback trails (M3.2), as built (2026-10-31):** a Trails box: Trails (0–1; 0 = off and no pass), Decay (0.9–0.999, the share left after each 60 fps frame, raised to dt × 60 so trails last as long at any frame rate), Blur (0–4 px, a 5-tap spread of the previous trail each frame, so trails soften as they fade), Mode, Half resolution.
+- **Pass** (`TrailsPass`, timed as "Trails"): compute kernel `trailsUpdate` writes trail = max(particle light now, blurred previous trail × decay) into one of two rgba16Float ping-pong textures (full or half output size, allocated on first use). A max, not a sum, so long trails never pile up past the brightest light that left them. The light is the same `particleLight` the tonemap uses (at half resolution one bilinear sample averages 2×2 pixels).
+- **Composite** (tonemap, before flicker, atmosphere and film): Over = mix(light, max(light, trail), Trails); Under = the trail only where no particle covers the pixel now (coverage from the HDR weight), so the particles stay crisp in front of their trails. Bloom still glows from the particles only.
+- **History** starts over on a new clip (render loop → `Renderer.resetTrails`), a resize or Half resolution change (new textures), Video mode, or after any frame with Trails at 0.
+- Cost at 4K, live, sharing the GPU with the owner's app (`docs/benchmarks/m3.2-*.csv`): trail pass ≈ 0.6–1.0 ms at full resolution, ≈ 0.34 ms at half. Capture: `docs/screenshots/m3.2-trails.png` (off / Over / Under / Over at half resolution; living cloud with turbulence 0.2, orbit 20°, Decay 0.985).
+
 **Reference 4 ("SHADES – Digital Mirage", owner 2026-10-30) mapped onto ParticleVJ.** Built now:
 - the **Ashen** palette;
 - the **"Shades (ref 4)"** preset (`docs/presets/`, copy it into the Presets folder on another Mac): Ashen at 0 % preservation, Contrast 1.7, Brightness −0.15, Threshold 0.1, Edges 0.35 / strength 6, a fine slow living cloud, gentle depth, Candle flicker at 0.35 with Shadows 0.85 and Warmth 0.1;

@@ -126,7 +126,24 @@ typedef struct {
     vector_float4 layerMotion; // displacement, wander and turbulence ×
     vector_float4 layerPush;   // extra Z (output heights, + toward the camera): pulls the layers
                                // apart so moving the camera shows more parallax between them
+    // Feedback trails (M3.2), composited in the tonemap.
+    float trailAmount;         // 0 = off (no trail pass), 1 = full trails
+    PVUInt trailMode;          // TrailMode
 } ParticleUniforms;
+
+/// Feedback trails update (M3.2): trail = max(light now, blurred previous trail × decay).
+typedef struct {
+    float decay;               // this frame's fade of the previous trail (Decay per 60 fps frame, scaled by dt)
+    float blur;                // blur spread of the previous trail, in trail texels
+    PVUInt reset;              // 1 = ignore the previous trail (new clip, resize, just turned on)
+    float _pad;
+} TrailUniforms;
+
+/// How trails combine with the particles.
+typedef enum {
+    TrailModeOver = 0,         // trails over everything (the brighter of the two shows)
+    TrailModeUnder = 1,        // trails only where no particle covers the pixel now
+} TrailMode;
 
 /// Bloom passes: bright pass from the HDR target, then a separable blur.
 typedef struct {
@@ -186,6 +203,8 @@ typedef enum {
     TextureIndexDepthOut = 4,    // depth pass output (model input or smoothed map)
     TextureIndexDepthPrevious = 5,
     TextureIndexBloom = 6,       // blurred glow for the tonemap
+    TextureIndexTrail = 7,       // feedback trails (written by the trail pass, read by the tonemap)
+    TextureIndexTrailPrevious = 8,
 } TextureIndex;
 
 #endif /* ShaderTypes_h */

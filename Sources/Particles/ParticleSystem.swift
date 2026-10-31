@@ -63,6 +63,11 @@ struct ParticleSettings {
     var layerLight: SIMD4<Float>
     var layerMotion: SIMD4<Float>
     var layerPush: SIMD4<Float>
+    var trailAmount: Float
+    var trailDecay: Float
+    var trailBlur: Float
+    var trailMode: TrailMode
+    var trailHalfRes: Bool
 
     init(_ snapshot: ParamSnapshot) {
         requestedCount = Int(snapshot[.particleCount])
@@ -126,6 +131,11 @@ struct ParticleSettings {
         layerLight = layers(.layersBackLight, .layersMidLight, .layersFrontLight)
         layerMotion = layers(.layersBackMotion, .layersMidMotion, .layersFrontMotion)
         layerPush = layers(.layersBackPush, .layersMidPush, .layersFrontPush)
+        trailAmount = snapshot[.trailsAmount]
+        trailDecay = snapshot[.trailsDecay]
+        trailBlur = snapshot[.trailsBlur]
+        trailMode = TrailMode(rawValue: UInt32(snapshot[.trailsMode].rounded()))
+        trailHalfRes = snapshot.bool(.trailsHalfRes)
     }
 }
 
@@ -266,6 +276,8 @@ final class ParticleSystem {
         u.layerLight = settings.layerLight
         u.layerMotion = settings.layerMotion
         u.layerPush = settings.layerPush
+        u.trailAmount = settings.trailAmount
+        u.trailMode = settings.trailMode.rawValue
         // Sprite size is pointSize at the fit distance and scales with 1 / view depth.
         u.fitDistance = settings.camera.fitDistance
         u.edgeTint = settings.edgeColor.tint

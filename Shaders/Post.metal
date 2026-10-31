@@ -234,13 +234,50 @@ kernel void bloomBlur(texture2d<float> src [[texture(TextureIndexSource)]],
     out.write(float4(sum, 1.0), gid);
 }
 
+// Feedback trails (M3.2): the light now, or the previous trail blurred and faded, whichever is
+// brighter (a max, so long trails never pile up past the brightest thing that left them). The
+// trail can be half resolution; one bilinear sample at a texel's center then averages the
+// 2×2 full-resolution pixels it covers.
+kernel void trailsUpdate(texture2d<float> hdr [[texture(TextureIndexSource)]],
+                         texture2d<float> previous [[texture(TextureIndexTrailPrevious)]],
+                         texture2d<float, access::write> out [[texture(TextureIndexTrail)]],
+                         constant ParticleUniforms &u [[buffer(BufferIndexParticleUniforms)]],
+                         constant TrailUniforms &t [[buffer(0)]],
+                         uint2 gid [[thread_position_in_grid]]) {
+    uint2 size = uint2(out.get_width(), out.get_height());
+    if (any(gid >= size)) return;
+    constexpr sampler s(filter::linear, address::clamp_to_edge);
+    float2 uv = (float2(gid) + 0.5) / float2(size);
+    float3 light = particleLight(hdr.sample(s, uv), u);
+    float3 trail = light;
+    if (t.reset == 0) {
+        float2 o = t.blur / float2(size);
+        float3 prev = previous.sample(s, uv).rgb * 0.4
+            + (previous.sample(s, uv + float2(o.x, 0)).rgb + previous.sample(s, uv - float2(o.x, 0)).rgb
+             + previous.sample(s, uv + float2(0, o.y)).rgb + previous.sample(s, uv - float2(0, o.y)).rgb) * 0.15;
+        trail = max(light, prev * t.decay);
+    }
+    out.write(float4(trail, 1.0), gid);
+}
+
 fragment float4 tonemapFragment(FullscreenOut in [[stage_in]],
                                 constant ParticleUniforms &u [[buffer(BufferIndexParticleUniforms)]],
                                 texture2d<float> hdr [[texture(TextureIndexSource)]],
-                                texture2d<float> bloom [[texture(TextureIndexBloom)]]) {
+                                texture2d<float> bloom [[texture(TextureIndexBloom)]],
+                                texture2d<float> trails [[texture(TextureIndexTrail)]]) {
     float4 acc = hdr.read(uint2(in.position.xy));
     float3 lit = particleLight(acc, u);
     float2 px = in.position.xy;
+    if (u.trailAmount > 0.0) {
+        constexpr sampler s(filter::linear, address::clamp_to_edge);
+        float3 trail = trails.sample(s, px / u.outputSize).rgb;
+        if (u.trailMode == TrailModeUnder) {
+            float covered = saturate(acc.a * u.gain * 8.0);
+            lit += max(trail - lit, 0.0) * (1.0 - covered) * u.trailAmount;
+        } else {
+            lit = mix(lit, max(lit, trail), u.trailAmount);
+        }
+    }
     if (u.bloomAmount > 0.0) {
         constexpr sampler s(filter::linear, address::clamp_to_edge);
         lit += bloom.sample(s, px / u.outputSize).rgb * u.bloomAmount;

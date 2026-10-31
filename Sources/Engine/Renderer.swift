@@ -43,6 +43,7 @@ final class Renderer {
     private let tonemap: TonemapPass
     private let depth: DepthPass
     private let bloom: BloomPass
+    private let trails: TrailsPass
     /// What the source texture (and its mips) currently hold, so an unchanged picture isn't
     /// redrawn: a 30 fps clip at 60 fps output repeats every other frame, a still never changes.
     /// The video texture is held strongly so identity can't be confused with a reused address.
@@ -59,6 +60,7 @@ final class Renderer {
         tonemap = try TonemapPass(device: device, library: gpu.library, outputFormat: Self.outputPixelFormat)
         depth = try DepthPass(device: device, library: gpu.library)
         bloom = try BloomPass(device: device, library: gpu.library)
+        trails = try TrailsPass(device: device, library: gpu.library)
 
         sourcePipeline = try Self.makePipeline(device: device, library: gpu.library, label: "Source",
                                                vertex: "fullscreenVertex", fragment: "sourceFragment")
@@ -127,6 +129,7 @@ final class Renderer {
         let t = targets
         guard mode == .particles else {
             sourceState = nil   // Video mode doesn't keep the source texture up to date
+            trails.skip()
             encodeSource(into: commandBuffer, slot: slot, target: t.output, video: video, perf: perf)
             return FrameResult(passes: [.source], particleCount: 0)
         }
@@ -173,8 +176,16 @@ final class Renderer {
                          threshold: particleSettings.bloomThreshold, radius: particleSettings.bloomRadius, perf: perf)
             passes.insert(.bloom)
         }
-        tonemap.encode(into: commandBuffer, slot: slot, hdr: t.hdr, bloom: t.bloomA, output: t.output,
-                       uniforms: particleUniforms, perf: perf)
+        var trailTexture: MTLTexture?
+        if particleSettings.trailAmount > 0 {
+            trailTexture = trails.encode(into: commandBuffer, slot: slot, hdr: t.hdr, uniforms: particleUniforms,
+                                         settings: particleSettings, dt: dt, perf: perf)
+            if trailTexture != nil { passes.insert(.trails) }
+        } else {
+            trails.skip()
+        }
+        tonemap.encode(into: commandBuffer, slot: slot, hdr: t.hdr, bloom: t.bloomA, trails: trailTexture ?? t.bloomA,
+                       output: t.output, uniforms: particleUniforms, perf: perf)
         return FrameResult(passes: passes, particleCount: grid.count, usedAIDepth: depthMap != nil)
     }
 
@@ -201,6 +212,9 @@ final class Renderer {
         guard width != targets.output.width || height != targets.output.height else { return }
         targets = try OutputTargets(device: gpu.device, width: width, height: height)
     }
+
+    /// A new clip: trails start over instead of smearing the old one into it. Render thread only.
+    func resetTrails() { trails.reset() }
 
     /// Draws a finished output frame into the preview drawable, aspect-fit. Called from the
     /// preview thread with the exact texture that frame was rendered into.

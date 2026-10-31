@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Builds a control for every registered parameter. Controls only talk to the registry.
@@ -14,6 +15,7 @@ struct ParamPanel: View {
         ("camera", "Camera"),
         ("color", "Color"),
         ("flicker", "Flicker"),
+        ("trails", "Trails"),
         ("bloom", "Bloom"),
         ("film", "Film"),
         ("atmos", "Atmosphere"),
@@ -40,6 +42,7 @@ struct ParamPanel: View {
         ("Color", [.colorPalette, .colorMapping, .colorPreservation]),
         ("Flicker", [.flickerEnabled, .flickerStyle, .flickerAmount, .flickerSpeed, .flickerShadows, .flickerWarmth,
                      .flickerBlackout]),
+        ("Trails", [.trailsAmount, .trailsDecay, .trailsBlur, .trailsMode, .trailsHalfRes]),
         ("Bloom", [.bloomAmount, .bloomThreshold, .bloomRadius]),
         ("Film", [.filmGrain, .filmGrainSize, .filmScratches, .filmSpecks]),
         ("Atmosphere", [.atmosAmount, .atmosStyle, .atmosSpeed, .atmosSize]),
@@ -48,12 +51,15 @@ struct ParamPanel: View {
         ("Test signal", [.testPattern, .testHueSpeed, .testBrightness]),
     ]
 
+    /// Every box in this panel, for ⌘-click collapse / expand all.
+    static let boxTitles = ["Presets"] + sections.map(\.title)
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                PanelBox(title: "Presets") { PresetPanel(showsTitle: false) }
+                PanelBox(title: "Presets", group: Self.boxTitles) { PresetPanel(showsTitle: false) }
                 ForEach(Self.sections, id: \.title) { section in
-                    PanelBox(title: section.title) {
+                    PanelBox(title: section.title, group: Self.boxTitles) {
                         ForEach(section.ids.filter(isVisible), id: \.self) { id in
                             row(ParameterRegistry.definition(id))
                         }
@@ -130,6 +136,7 @@ struct ParamPanel: View {
         case _ where id.group == "layers" && id != .layersEnabled: return registry.value(.layersEnabled) >= 0.5
         case .particleEdgeStrength, .particleEdgeColor: return registry.value(.particleEdge) > 0
         case .bloomThreshold, .bloomRadius: return registry.value(.bloomAmount) > 0
+        case .trailsDecay, .trailsBlur, .trailsMode, .trailsHalfRes: return registry.value(.trailsAmount) > 0
         case .filmGrainSize: return registry.value(.filmGrain) > 0
         case .atmosStyle, .atmosSpeed, .atmosSize: return registry.value(.atmosAmount) > 0
         case .flickerStyle, .flickerAmount, .flickerSpeed, .flickerShadows, .flickerWarmth:
@@ -368,20 +375,36 @@ struct ParamControl: View {
 /// whether it's collapsed between launches, keyed by its title.
 struct PanelBox<Content: View>: View {
     let title: String
+    /// Every box title in the same panel: ⌘-click (or ⌥-click) a header to collapse or expand
+    /// all of them at once (owner request, 2026-10-31).
+    let group: [String]
     @AppStorage private var collapsed: Bool
     private let content: () -> Content
 
-    init(title: String, @ViewBuilder content: @escaping () -> Content) {
+    init(title: String, group: [String] = [], @ViewBuilder content: @escaping () -> Content) {
         self.title = title
+        self.group = group
         self.content = content
-        _collapsed = AppStorage(wrappedValue: false, "panelBox.collapsed." + title)
+        _collapsed = AppStorage(wrappedValue: false, Self.key(title))
+    }
+
+    static func key(_ title: String) -> String { "panelBox.collapsed." + title }
+
+    /// Collapses (or expands) this box, or with ⌘ / ⌥ held, every box in its panel.
+    private func toggle() {
+        let newValue = !collapsed
+        let all = !NSEvent.modifierFlags.intersection([.command, .option]).isEmpty && !group.isEmpty
+        withAnimation(.easeOut(duration: 0.15)) {
+            if all {
+                for t in group { UserDefaults.standard.set(newValue, forKey: Self.key(t)) }
+            }
+            collapsed = newValue
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Button {
-                withAnimation(.easeOut(duration: 0.15)) { collapsed.toggle() }
-            } label: {
+            Button(action: toggle) {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
@@ -396,6 +419,7 @@ struct PanelBox<Content: View>: View {
             .accessibilityLabel(title)
             .accessibilityValue(collapsed ? "collapsed" : "expanded")
             .accessibilityHint("Shows or hides these controls")
+            .help(group.isEmpty ? "" : "Click to show or hide. ⌘-click to show or hide every box in this panel.")
 
             if !collapsed {
                 content()

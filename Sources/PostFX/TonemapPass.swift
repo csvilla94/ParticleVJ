@@ -16,8 +16,9 @@ final class TonemapPass {
         pipeline = try device.makeRenderPipelineState(descriptor: desc)
     }
 
+    /// `trails` is only read when Trails > 0; any texture can stand in otherwise.
     func encode(into commandBuffer: MTLCommandBuffer, slot: Int, hdr: MTLTexture, bloom: MTLTexture,
-                output: MTLTexture, uniforms: MTLBuffer, perf: PerfMonitor) {
+                trails: MTLTexture, output: MTLTexture, uniforms: MTLBuffer, perf: PerfMonitor) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = output
         pass.colorAttachments[0].loadAction = .dontCare
@@ -29,6 +30,7 @@ final class TonemapPass {
         enc.setFragmentBuffer(uniforms, offset: 0, index: Int(BufferIndexParticleUniforms.rawValue))
         enc.setFragmentTexture(hdr, index: Int(TextureIndexSource.rawValue))
         enc.setFragmentTexture(bloom, index: Int(TextureIndexBloom.rawValue))
+        enc.setFragmentTexture(trails, index: Int(TextureIndexTrail.rawValue))
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         enc.endEncoding()
     }

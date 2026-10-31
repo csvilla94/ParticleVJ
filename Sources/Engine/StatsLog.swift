@@ -21,7 +21,7 @@ final class StatsLog {
               + "video_fps,dropped,particles,width,height,footprint_mb,depth_pass_ms,depth_maps_s,depth_model_ms,"
               + "depth_in_use,audio_rms_db,audio_peak_db,"
               + "low_level,mid_level,high_level,low_db,mid_db,high_db,low_hits_s,mid_hits_s,high_hits_s,"
-              + "source_ms,mips_ms,sim_ms,draw_ms,tonemap_ms,preview_ms,bloom_ms\n")
+              + "source_ms,mips_ms,sim_ms,draw_ms,tonemap_ms,preview_ms,bloom_ms,trails_ms\n")
     }
 
     /// Render thread: called once per stats window. Never blocks.
@@ -37,11 +37,11 @@ final class StatsLog {
                          s.bands.level.x, s.bands.level.y, s.bands.level.z,
                          s.bands.decibels.x, s.bands.decibels.y, s.bands.decibels.z,
                          s.bandHitsPerSecond.x, s.bandHitsPerSecond.y, s.bandHitsPerSecond.z)
-                  + String(format: ",%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n",
+                  + String(format: ",%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n",
                            s.gpu.passMs[GPUPass.source.rawValue], s.gpu.passMs[GPUPass.mips.rawValue],
                            s.gpu.passMs[GPUPass.simulate.rawValue], s.gpu.passMs[GPUPass.particles.rawValue],
                            s.gpu.passMs[GPUPass.tonemap.rawValue], s.gpu.passMs[GPUPass.preview.rawValue],
-                           s.gpu.passMs[GPUPass.bloom.rawValue]))
+                           s.gpu.passMs[GPUPass.bloom.rawValue], s.gpu.passMs[GPUPass.trails.rawValue]))
         }
     }
 

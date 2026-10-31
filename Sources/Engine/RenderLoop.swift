@@ -183,6 +183,7 @@ final class RenderLoop {
                 if let v = video.tryGet(), v !== videoSource {
                     videoSource = v
                     videoFrame = nil
+                    renderer.resetTrails()   // don't smear the old clip into the new one
                 }
                 if let next = pendingSyphon.tryExchange(nil), let next {
                     let old = syphon

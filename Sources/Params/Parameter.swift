@@ -128,6 +128,11 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case layersBackLight = "layers.back.light"
     case layersBackMotion = "layers.back.motion"
     case layersBackPush = "layers.back.push"
+    case trailsAmount = "trails.amount"
+    case trailsDecay = "trails.decay"
+    case trailsBlur = "trails.blur"
+    case trailsMode = "trails.mode"
+    case trailsHalfRes = "trails.halfRes"
     case layersMidSize = "layers.mid.size"
     case layersMidLight = "layers.mid.light"
     case layersMidMotion = "layers.mid.motion"
@@ -393,6 +398,16 @@ extension Parameter {
         Parameter(.cloudTurbulence, name: "Turbulence", range: 0...0.3, default: 0.03, modulatable: true),
         Parameter(.cloudTurbulenceSize, name: "Turbulence size", range: 0.02...1, default: 0.12, modulatable: true),
         Parameter(.cloudTurbulenceSpeed, name: "Turbulence speed", range: 0...2, default: 0.2, modulatable: true),
+        // Feedback trails (M3.2, reference 2): movement leaves soft streaks that fade. Decay is how
+        // much of the trail is left after each 60 fps frame (0.95 ≈ 0.2 s, 0.999 ≈ 11 s to halve),
+        // Blur softens it as it fades. Over: trails on top; Under: only in empty space.
+        Parameter(.trailsAmount, name: "Trails", range: 0...1, default: 0, modulatable: true),
+        Parameter(.trailsDecay, name: "Decay", range: 0.9...0.999, default: 0.95, modulatable: true),
+        Parameter(.trailsBlur, name: "Blur", range: 0...4, default: 1, unit: .pixels, modulatable: true),
+        Parameter(.trailsMode, name: "Mode", range: 0...1, default: Float(TrailModeOver.rawValue), modulatable: false,
+                  kind: .choice([ParamChoice(value: Float(TrailModeOver.rawValue), label: "Over"),
+                                 ParamChoice(value: Float(TrailModeUnder.rawValue), label: "Under")])),
+        Parameter(.trailsHalfRes, name: "Half resolution", range: 0...1, default: 0, modulatable: false, kind: .toggle),
         // Depth layers (owner request, 2026-10-31): the AI depth map splits the picture into
         // background / middle / foreground by real distance, not brightness. Show picks which
         // parts appear; each layer has its own Size, Brightness, Motion and Push (extra depth,
