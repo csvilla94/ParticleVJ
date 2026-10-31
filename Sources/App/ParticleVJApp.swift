@@ -17,6 +17,7 @@ struct ParticleVJApp: App {
                 .environmentObject(delegate.state.randomizer)
                 .environmentObject(delegate.state.midi)
                 .environmentObject(delegate.state.clips)
+                .environmentObject(delegate.state.windowCapture)
                 .environmentObject(delegate.state.live)
                 .frame(minWidth: 1100, minHeight: 600)
         }

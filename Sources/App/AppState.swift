@@ -20,6 +20,7 @@ final class AppState: ObservableObject {
     let randomizer: LookRandomizer
     let midi: MIDIController
     let clips = ClipLibrary()
+    let windowCapture = WindowCapture()
     /// The render loop's stats, refreshed ~30× a second. Its own object, so only the views
     /// that show live values re-render that often (the whole window did, making sliders lag).
     let live = LiveStats()
@@ -50,6 +51,7 @@ final class AppState: ObservableObject {
         presets.tempoBPM = { [live] in Double(live.stats.tempo.bpm) }
         randomizer = LookRandomizer(registry: registry)
         midi = MIDIController(registry: registry, presets: presets, randomizer: randomizer)
+        videoPlayer.onLeaveLive = { [windowCapture] in Task { await windowCapture.stop() } }
         Self.applyLaunchSettings(to: registry)
         do {
             let gpu = try GPUContext()
@@ -74,6 +76,7 @@ final class AppState: ObservableObject {
                 reason: "Rendering and publishing live visuals over Syphon")
             loop.start()
             midi.start()
+            startLaunchWindowCapture()
         } catch {
             startupError = String(describing: error)
         }
@@ -111,6 +114,27 @@ final class AppState: ObservableObject {
             overrides[id] = value
         }
         return overrides
+    }
+
+    /// `--capture-window "text"` (scripted tests): capture the first window whose app name or
+    /// title contains the text, as if picked from the Window menu.
+    private func startLaunchWindowCapture() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--capture-window"), i + 1 < args.count else { return }
+        let needle = args[i + 1].lowercased()
+        let capture = windowCapture, player = videoPlayer
+        Task { @MainActor in
+            await capture.refresh()
+            guard let window = capture.windows.first(where: { $0.label.lowercased().contains(needle) }) else {
+                FileHandle.standardError.write(Data("--capture-window: no window matching “\(needle)” among \(capture.windows.map(\.label)) \(capture.error ?? "")\n".utf8))
+                return
+            }
+            guard let source = await capture.start(window) else {
+                FileHandle.standardError.write(Data("--capture-window: \(capture.error ?? "failed")\n".utf8))
+                return
+            }
+            player.showLive(source, name: window.label, width: Int(window.size.width), height: Int(window.size.height))
+        }
     }
 
     private func startBenchmark(gpu: GPUContext, output: URL) {

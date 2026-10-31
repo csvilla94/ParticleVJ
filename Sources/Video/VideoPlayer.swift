@@ -10,6 +10,8 @@ final class VideoPlayer: ObservableObject {
         var name: String
         /// A still image: no playback controls.
         var isStill = false
+        /// A live window capture: no playback controls either.
+        var isLive = false
         var width: Int
         var height: Int
         var frameRate: Double
@@ -75,8 +77,29 @@ final class VideoPlayer: ObservableObject {
             }
     }
 
+    /// Called when this player switches to a file or closes, to stop a live window capture.
+    var onLeaveLive: (() -> Void)?
+
+    /// Shows a live source (window capture) instead of a file.
+    func showLive(_ source: any VideoSource, name: String, width: Int, height: Int) {
+        pause()
+        teardownQueue()
+        asset = nil
+        videoTrack = nil
+        sourceBox.set(source)
+        errorMessage = nil
+        info = Info(name: name, isLive: true, width: width, height: height, frameRate: 60, codec: "Window capture",
+                    duration: 0)
+        currentTime = 0
+    }
+
+    private func leaveLive() {
+        if info?.isLive == true { onLeaveLive?() }
+    }
+
     func open(_ url: URL) async {
         errorMessage = nil
+        leaveLive()
         let type = (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType
         if type?.conforms(to: .image) == true {
             await openImage(url)
@@ -129,6 +152,7 @@ final class VideoPlayer: ObservableObject {
     }
 
     func close() {
+        leaveLive()
         pause()
         teardownQueue()
         asset = nil

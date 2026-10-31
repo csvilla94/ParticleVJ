@@ -6,6 +6,7 @@ struct SourcePanel: View {
     @EnvironmentObject private var player: VideoPlayer
     @EnvironmentObject private var registry: ParameterRegistry
     @EnvironmentObject private var audio: AudioCapture
+    @EnvironmentObject private var capture: WindowCapture
     @State private var importing = false
     @State private var scrubValue: Double = 0
     @State private var scrubbing = false
@@ -43,6 +44,25 @@ struct SourcePanel: View {
                     if player.info != nil {
                         Button("Close") { player.close() }
                     }
+                    Spacer()
+                    Menu {
+                        if capture.windows.isEmpty {
+                            Text("No windows found")
+                        }
+                        ForEach(capture.windows) { window in
+                            Button(window.label) { startCapture(window) }
+                        }
+                        Divider()
+                        Button("Refresh list") { Task { await capture.refresh() } }
+                    } label: {
+                        Label("Window", systemImage: "macwindow")
+                    }
+                    .fixedSize()
+                    .help("Use a live window as the source, e.g. a browser playing a YouTube playlist (use the video's full-screen or theater mode so only the video shows)")
+                    .simultaneousGesture(TapGesture().onEnded { Task { await capture.refresh() } })
+                }
+                if let error = capture.error {
+                    Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
 
                 if let error = player.errorMessage {
@@ -52,13 +72,14 @@ struct SourcePanel: View {
                 if let info = player.info {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(info.name).lineLimit(2).truncationMode(.middle)
-                        Text(info.isStill ? "\(info.width)×\(info.height) · still image"
+                        Text(info.isLive ? "\(info.width)×\(info.height) pt · live window capture"
+                             : info.isStill ? "\(info.width)×\(info.height) · still image"
                              : "\(info.width)×\(info.height) · \(info.codec) · \(String(format: "%.2f", info.frameRate)) fps")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
 
-                if let info = player.info, !info.isStill {
+                if let info = player.info, !info.isStill, !info.isLive {
                     Text("Playback").font(.subheadline.weight(.semibold)).padding(.top, 4)
 
                     HStack {
@@ -86,6 +107,14 @@ struct SourcePanel: View {
                     Text("No video or image loaded. The output shows the test signal.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+    }
+
+    private func startCapture(_ window: WindowCapture.Window) {
+        Task {
+            if let source = await capture.start(window) {
+                player.showLive(source, name: window.label, width: Int(window.size.width), height: Int(window.size.height))
+            }
+        }
     }
 
     private static func timecode(_ seconds: Double) -> String {

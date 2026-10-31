@@ -1,0 +1,136 @@
+import Combine
+import CoreMedia
+import CoreVideo
+import Foundation
+import ScreenCaptureKit
+
+/// A live window as a video source (owner request, 2026-10-31): e.g. a browser playing a
+/// YouTube playlist through YouTube's own player. ScreenCaptureKit delivers IOSurface-backed
+/// BGRA frames on its queue; the render thread takes the newest one it hasn't shown.
+final class WindowCaptureSource: NSObject, VideoSource, SCStreamOutput, @unchecked Sendable {
+    private let latest = TryLockBox<(buffer: CVPixelBuffer, serial: UInt64)?>(nil)
+    private var serial: UInt64 = 0          // capture queue only
+    private var shownSerial: UInt64 = 0     // render thread only
+
+    func newFrame(forHostTime hostTime: CFTimeInterval) -> CVPixelBuffer? {
+        guard let frame = latest.tryGet() ?? nil, frame.serial != shownSerial else { return nil }
+        shownSerial = frame.serial
+        return frame.buffer
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, sampleBuffer.isValid, Self.isComplete(sampleBuffer),
+              let buffer = sampleBuffer.imageBuffer else { return }
+        serial &+= 1
+        latest.set((buffer, serial))
+    }
+
+    /// ScreenCaptureKit also sends "idle" frames (nothing changed) without new content.
+    private static func isComplete(_ sampleBuffer: CMSampleBuffer) -> Bool {
+        guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+                as? [[SCStreamFrameInfo: Any]],
+              let raw = attachments.first?[.status] as? Int,
+              let status = SCFrameStatus(rawValue: raw) else { return false }
+        return status == .complete
+    }
+}
+
+/// Lists windows and runs one capture at a time (main thread).
+@MainActor
+final class WindowCapture: NSObject, ObservableObject, SCStreamDelegate {
+    struct Window: Identifiable, Equatable {
+        let id: CGWindowID
+        let app: String
+        let title: String
+        let size: CGSize
+        var label: String { title.isEmpty ? app : "\(app) — \(title)" }
+    }
+
+    @Published private(set) var windows: [Window] = []
+    @Published private(set) var capturing: Window?
+    @Published private(set) var error: String?
+
+    private var stream: SCStream?
+    private var source: WindowCaptureSource?
+    private let queue = DispatchQueue(label: "ParticleVJ.windowCapture", qos: .userInteractive)
+    private var scWindows: [CGWindowID: SCWindow] = [:]
+
+    /// Longest side of the captured image (a window on a Retina screen can be 2× its size).
+    static let maxSide: CGFloat = 3840
+
+    /// Re-reads the windows on screen (asks for Screen Recording permission the first time).
+    func refresh() async {
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+            let own = Bundle.main.bundleIdentifier
+            let usable = content.windows.filter {
+                $0.windowLayer == 0 && $0.frame.width >= 200 && $0.frame.height >= 150
+                    && $0.owningApplication?.bundleIdentifier != own
+            }
+            scWindows = Dictionary(uniqueKeysWithValues: usable.map { ($0.windowID, $0) })
+            windows = usable.map {
+                Window(id: $0.windowID, app: $0.owningApplication?.applicationName ?? "Window",
+                       title: $0.title ?? "", size: $0.frame.size)
+            }.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+            error = nil
+        } catch {
+            windows = []
+            self.error = "Can't list windows. Allow ParticleVJ under System Settings → Privacy & Security → Screen & System Audio Recording, then reopen it. (\(error.localizedDescription))"
+        }
+    }
+
+    /// Starts capturing a window; returns the source for the render thread (nil on failure).
+    func start(_ window: Window) async -> WindowCaptureSource? {
+        await stop()
+        guard let scWindow = scWindows[window.id] else {
+            error = "That window has closed."
+            return nil
+        }
+        let filter = SCContentFilter(desktopIndependentWindow: scWindow)
+        let config = SCStreamConfiguration()
+        let scale = CGFloat(filter.pointPixelScale)
+        let pixels = CGSize(width: scWindow.frame.width * scale, height: scWindow.frame.height * scale)
+        let fit = min(1, Self.maxSide / max(pixels.width, pixels.height))
+        config.width = Int((pixels.width * fit).rounded())
+        config.height = Int((pixels.height * fit).rounded())
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.colorSpaceName = CGColorSpace.sRGB
+        config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+        config.queueDepth = 5
+        config.showsCursor = false
+        config.capturesAudio = false
+
+        let source = WindowCaptureSource()
+        let stream = SCStream(filter: filter, configuration: config, delegate: self)
+        do {
+            try stream.addStreamOutput(source, type: .screen, sampleHandlerQueue: queue)
+            try await stream.startCapture()
+        } catch {
+            self.error = "Couldn't capture “\(window.label)”: \(error.localizedDescription)"
+            return nil
+        }
+        self.stream = stream
+        self.source = source
+        capturing = window
+        error = nil
+        return source
+    }
+
+    func stop() async {
+        guard let stream else { return }
+        self.stream = nil
+        source = nil
+        capturing = nil
+        try? await stream.stopCapture()
+    }
+
+    nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
+        Task { @MainActor in
+            guard self.stream === stream else { return }
+            self.stream = nil
+            self.source = nil
+            self.capturing = nil
+            self.error = "Window capture stopped: \(error.localizedDescription)"
+        }
+    }
+}
