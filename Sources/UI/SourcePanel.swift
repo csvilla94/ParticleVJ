@@ -64,6 +64,10 @@ struct SourcePanel: View {
                 if let error = capture.error {
                     Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
+                if capture.needsPermission {
+                    Button("Open Screen Recording settings…") { WindowCapture.openPrivacySettings() }
+                        .font(.caption)
+                }
 
                 if let error = player.errorMessage {
                     Text(error).font(.caption).foregroundStyle(.red)

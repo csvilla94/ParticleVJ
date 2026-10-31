@@ -1,6 +1,7 @@
 import Combine
 import CoreMedia
 import CoreVideo
+import AppKit
 import Foundation
 import ScreenCaptureKit
 
@@ -49,6 +50,8 @@ final class WindowCapture: NSObject, ObservableObject, SCStreamDelegate {
     @Published private(set) var windows: [Window] = []
     @Published private(set) var capturing: Window?
     @Published private(set) var error: String?
+    /// macOS hasn't given this build Screen Recording access (shows the Settings button).
+    @Published private(set) var needsPermission = false
 
     private var stream: SCStream?
     private var source: WindowCaptureSource?
@@ -60,6 +63,13 @@ final class WindowCapture: NSObject, ObservableObject, SCStreamDelegate {
 
     /// Re-reads the windows on screen (asks for Screen Recording permission the first time).
     func refresh() async {
+        // An ad-hoc signed build is a new app to macOS after every rebuild. Asking registers
+        // this exact build in the Screen Recording list (a prompt once, Settings after that).
+        if !CGPreflightScreenCaptureAccess() {
+            needsPermission = !CGRequestScreenCaptureAccess()
+        } else {
+            needsPermission = false
+        }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
             let own = Bundle.main.bundleIdentifier
@@ -75,7 +85,15 @@ final class WindowCapture: NSObject, ObservableObject, SCStreamDelegate {
             error = nil
         } catch {
             windows = []
-            self.error = "Can't list windows. Allow ParticleVJ under System Settings → Privacy & Security → Screen & System Audio Recording, then reopen it. (\(error.localizedDescription))"
+            needsPermission = true
+            self.error = "Can't list windows. Turn ParticleVJ on under System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen it. (\(error.localizedDescription))"
+        }
+    }
+
+    /// Opens System Settings at Screen & System Audio Recording.
+    static func openPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
         }
     }
 
