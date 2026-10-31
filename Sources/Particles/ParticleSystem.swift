@@ -76,6 +76,14 @@ struct ParticleSettings {
     var tiltBlur: Float      // px at 1080p
     var tiltPosition: Float
     var tiltWidth: Float
+    var lightOn: Bool
+    /// World space (frame heights).
+    var lightPosition: SIMD3<Float>
+    var lightAngle: Float     // degrees, half-angle
+    var lightSoftness: Float
+    var lightIntensity: Float
+    var lightAmbient: Float
+    var cubeSpin: Float
 
     init(_ snapshot: ParamSnapshot) {
         requestedCount = Int(snapshot[.particleCount])
@@ -152,6 +160,13 @@ struct ParticleSettings {
         tiltBlur = snapshot[.tiltBlur]
         tiltPosition = snapshot[.tiltPosition]
         tiltWidth = snapshot[.tiltWidth]
+        lightOn = snapshot.bool(.lightEnabled)
+        lightPosition = SIMD3(snapshot[.lightX], snapshot[.lightY], snapshot[.lightZ])
+        lightAngle = snapshot[.lightAngle]
+        lightSoftness = snapshot[.lightSoftness]
+        lightIntensity = snapshot[.lightIntensity]
+        lightAmbient = snapshot[.lightAmbient]
+        cubeSpin = snapshot[.particleCubeSpin]
     }
 
     /// HSV (as the sliders show it, perceptual) → linear RGB.
@@ -185,6 +200,12 @@ final class ParticleSystem {
     private let initPipeline: MTLComputePipelineState
     private let simulatePipeline: MTLComputePipelineState
     private let drawPipeline: MTLRenderPipelineState
+    /// Cubes (M3.4) are solid: no blending, nearest wins through a depth test.
+    private let cubePipeline: MTLRenderPipelineState
+    private let cubeDepthState: MTLDepthStencilState
+    /// Memoryless (tile memory only, no RAM) depth buffer for cubes, sized to the target.
+    private var cubeDepth: MTLTexture?
+    private let device: MTLDevice
     private let paletteTexture: MTLTexture
     /// Bound when there's no AI depth map so the shader never reads an unbound slot.
     private let depthPlaceholder: MTLTexture
@@ -242,6 +263,19 @@ final class ParticleSystem {
         color.sourceAlphaBlendFactor = .one
         color.destinationAlphaBlendFactor = .one
         drawPipeline = try device.makeRenderPipelineState(descriptor: desc)
+
+        desc.label = "Particles (cubes)"
+        color.isBlendingEnabled = false
+        desc.depthAttachmentPixelFormat = .depth32Float
+        cubePipeline = try device.makeRenderPipelineState(descriptor: desc)
+        let depthDesc = MTLDepthStencilDescriptor()
+        depthDesc.depthCompareFunction = .less
+        depthDesc.isDepthWriteEnabled = true
+        guard let ds = device.makeDepthStencilState(descriptor: depthDesc) else {
+            throw GPUError.creationFailed("cube depth state")
+        }
+        cubeDepthState = ds
+        self.device = device
     }
 
     /// Writes this frame's uniforms. Returns them so the tonemap pass can share the buffer.
@@ -278,12 +312,15 @@ final class ParticleSystem {
         // integrated weight ((1 - r²)² over a disc integrates to πR²/3; a flat square is size²).
         let cellArea = rectPx.x * rectPx.y / Float(grid.count)
         let radius = u.pointSize / 2
-        let spriteArea = settings.shape == SpriteShapeSquare
-            ? u.pointSize * u.pointSize
+        // A cube's outline (a box of half-size 0.57 sprite radii, at a random tumble) averages
+        // about 0.55 of the sprite's square.
+        let spriteArea = settings.shape == SpriteShapeSquare ? u.pointSize * u.pointSize
+            : settings.shape == SpriteShapeCube ? u.pointSize * u.pointSize * 0.55
             : Float.pi * radius * radius / 3
         u.gain = min(16, max(0.05, cellArea / spriteArea))
         u.exposure = settings.exposure
-        u.fill = settings.fill
+        // Solid cubes write one color per pixel (weight 1), so they read as the normalized image.
+        u.fill = settings.shape == SpriteShapeCube ? 1 : settings.fill
         u.brightness = settings.brightness
         u.contrast = settings.contrast
         // "Clip colors" ignores the palette entirely, whatever Color preservation is set to.
@@ -319,6 +356,20 @@ final class ParticleSystem {
         u.tiltOn = settings.tiltBlur > 0 ? 1 : 0
         u.tiltPosition = settings.tiltPosition
         u.tiltWidth = settings.tiltWidth
+        let view = settings.camera.view
+        u.view = view
+        u.lightOn = settings.lightOn ? 1 : 0
+        let lightView = view * SIMD4(settings.lightPosition, 1)
+        let targetView = view * SIMD4<Float>(0, 0, 0, 1)
+        u.lightPosition = lightView
+        u.lightAxis = SIMD4(simd_normalize(SIMD3(targetView.x - lightView.x, targetView.y - lightView.y,
+                                                 targetView.z - lightView.z) + SIMD3(0, 0, 1e-6)), 0)
+        let outer = min(max(settings.lightAngle, 1), 89) * .pi / 180
+        u.lightCosOuter = cos(outer)
+        u.lightCosInner = cos(outer * (1 - min(max(settings.lightSoftness, 0), 0.98)))
+        u.lightIntensity = settings.lightIntensity
+        u.lightAmbient = settings.lightAmbient
+        u.cubeSpin = settings.cubeSpin
         // Sprite size is pointSize at the fit distance and scales with 1 / view depth.
         u.fitDistance = settings.camera.fitDistance
         u.edgeTint = settings.edgeColor.tint
@@ -380,17 +431,38 @@ final class ParticleSystem {
     }
 
     /// Draws all live particles as soft points, additively, into the cleared HDR target.
-    func encodeDraw(into commandBuffer: MTLCommandBuffer, slot: Int, grid: ParticleGrid,
+    /// Cubes are drawn solid instead, nearest in front (a depth test in tile memory).
+    func encodeDraw(into commandBuffer: MTLCommandBuffer, slot: Int, grid: ParticleGrid, shape: SpriteShape,
                     target: MTLTexture, depthMap: MTLTexture? = nil, perf: PerfMonitor) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         pass.colorAttachments[0].storeAction = .store
+        let cubes = shape == SpriteShapeCube
+        if cubes {
+            if cubeDepth.map({ $0.width != target.width || $0.height != target.height }) ?? true {
+                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: target.width,
+                                                                 height: target.height, mipmapped: false)
+                d.usage = .renderTarget
+                d.storageMode = .memoryless
+                cubeDepth = device.makeTexture(descriptor: d)
+                cubeDepth?.label = "Cube depth (memoryless)"
+            }
+            pass.depthAttachment.texture = cubeDepth
+            pass.depthAttachment.loadAction = .clear
+            pass.depthAttachment.clearDepth = 1
+            pass.depthAttachment.storeAction = .dontCare
+        }
         perf.attach(.particles, slot: slot, to: pass)
         guard let enc = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         enc.label = "Particles: draw"
-        enc.setRenderPipelineState(drawPipeline)
+        if cubes, cubeDepth != nil {
+            enc.setRenderPipelineState(cubePipeline)
+            enc.setDepthStencilState(cubeDepthState)
+        } else {
+            enc.setRenderPipelineState(drawPipeline)
+        }
         enc.setVertexBuffer(particles, offset: 0, index: Int(BufferIndexParticles.rawValue))
         enc.setVertexBuffer(uniformBuffers[slot], offset: 0, index: Int(BufferIndexParticleUniforms.rawValue))
         enc.setVertexTexture(depthMap ?? depthPlaceholder, index: Int(TextureIndexDepth.rawValue))

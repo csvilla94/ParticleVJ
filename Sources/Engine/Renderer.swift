@@ -172,7 +172,7 @@ final class Renderer {
                                                          aiDepth: depthMap != nil)
         particles.encodeSimulation(into: commandBuffer, slot: slot, grid: grid, homeRect: homeRect,
                                    source: t.sourceLinear, depthMap: depthMap, perf: perf)
-        particles.encodeDraw(into: commandBuffer, slot: slot, grid: grid, target: t.hdr, depthMap: depthMap, perf: perf)
+        particles.encodeDraw(into: commandBuffer, slot: slot, grid: grid, shape: particleSettings.shape, target: t.hdr, depthMap: depthMap, perf: perf)
         if particleSettings.tiltBlur > 0 || particleSettings.maskAmount > 0 {
             postPrep.encode(into: commandBuffer, slot: slot, hdr: t.hdr, uniforms: particleUniforms,
                             settings: particleSettings, perf: perf)

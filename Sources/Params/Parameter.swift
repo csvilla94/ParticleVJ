@@ -142,6 +142,16 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case tiltBlur = "tilt.blur"
     case tiltPosition = "tilt.position"
     case tiltWidth = "tilt.width"
+    case lightEnabled = "light.enabled"
+    case lightX = "light.x"
+    case lightY = "light.y"
+    case lightZ = "light.z"
+    case lightAngle = "light.angle"
+    case lightSoftness = "light.softness"
+    case lightIntensity = "light.intensity"
+    case lightAmbient = "light.ambient"
+    case particleCubeSpin = "particles.cubeSpin"
+    case cameraTurntable = "camera.turntable"
     case layersMidSize = "layers.mid.size"
     case layersMidLight = "layers.mid.light"
     case layersMidMotion = "layers.mid.motion"
@@ -321,10 +331,13 @@ extension Parameter {
         // Width of the threshold fade: low = hard mask, high = soft mask (reference 1).
         Parameter(.particleSoftness, name: "Softness", range: 0...0.5, default: 0.08,
                   modulatable: true),
-        Parameter(.particleShape, name: "Shape", range: 0...1, default: Float(SpriteShapeRound.rawValue),
+        Parameter(.particleShape, name: "Shape", range: 0...2, default: Float(SpriteShapeRound.rawValue),
                   modulatable: false,
                   kind: .choice([ParamChoice(value: Float(SpriteShapeRound.rawValue), label: "Round"),
-                                 ParamChoice(value: Float(SpriteShapeSquare.rawValue), label: "Square")])),
+                                 ParamChoice(value: Float(SpriteShapeSquare.rawValue), label: "Square"),
+                                 ParamChoice(value: Float(SpriteShapeCube.rawValue), label: "Cube")])),
+        // Cubes (M3.4): each tumbles about its own axis; turns per second.
+        Parameter(.particleCubeSpin, name: "Cube spin", range: 0...2, default: 0.05, modulatable: true),
         // Saturation (reference 4): drain or boost the picture's color before palettes and edges.
         Parameter(.particleSaturation, name: "Saturation", range: 0...2, default: 1, modulatable: true),
         // Edges (TouchDesigner's Edge TOP): 0 = the picture, 1 = only its outlines.
@@ -407,6 +420,18 @@ extension Parameter {
         Parameter(.cloudTurbulence, name: "Turbulence", range: 0...0.3, default: 0.03, modulatable: true),
         Parameter(.cloudTurbulenceSize, name: "Turbulence size", range: 0.02...1, default: 0.12, modulatable: true),
         Parameter(.cloudTurbulenceSpeed, name: "Turbulence speed", range: 0...2, default: 0.2, modulatable: true),
+        // Cone light (M3.4, reference 3): a spot light at X / Y / Z (frame heights; the frame is 1
+        // tall, centered, z toward the viewer) aimed at the middle of the frame. Angle is the cone's
+        // half-angle, Softness how gradually it fades to its edge, Ambient the light outside it
+        // (0 = the cloud vanishes into darkness there). Cubes get Phong shading from it.
+        Parameter(.lightEnabled, name: "Cone light", range: 0...1, default: 0, modulatable: false, kind: .toggle),
+        Parameter(.lightIntensity, name: "Intensity", range: 0...4, default: 1.5, modulatable: true),
+        Parameter(.lightAmbient, name: "Ambient", range: 0...1, default: 0.08, modulatable: true),
+        Parameter(.lightAngle, name: "Cone angle", range: 5...90, default: 30, unit: .degrees, modulatable: true),
+        Parameter(.lightSoftness, name: "Softness", range: 0...1, default: 0.6, modulatable: true),
+        Parameter(.lightX, name: "Light X", range: -2...2, default: 0.5, modulatable: true),
+        Parameter(.lightY, name: "Light Y", range: -2...2, default: 0.8, modulatable: true),
+        Parameter(.lightZ, name: "Light Z", range: 0.1...4, default: 1.5, modulatable: true),
         // Post FX (M3.3, references 2 and 3). Background: a color under the particles (Brightness 0
         // = black, off). Image mask: the solid source image shows through slow noise patches
         // (Amount ≈ share of the frame). Tilt-shift: sharp band, blur growing above and below it.
@@ -467,6 +492,8 @@ extension Parameter {
         Parameter(.cameraPanY, name: "Pan Y", range: -2...2, default: 0, modulatable: true),
         // Orbit: an Ableton-style LFO on Angle and Tilt, on by default and very subtle (±1.5°,
         // one circle every 20 s). Phase 90° = circle, 0° = diagonal line, between = ellipse.
+        // Turntable (M3.4, reference 3): the camera keeps circling the frame, degrees per second.
+        Parameter(.cameraTurntable, name: "Turntable", range: -90...90, default: 0, unit: .degrees, modulatable: true),
         Parameter(.cameraLFODepth, name: "Orbit depth", range: 0...20, default: 1.5, unit: .degrees,
                   modulatable: true),
         Parameter(.cameraLFORate, name: "Orbit rate", range: 0.01...2, default: 0.05, unit: .hertz,

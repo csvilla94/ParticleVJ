@@ -161,6 +161,7 @@ final class RenderLoop {
         var depthInUse = false
         var depthWanted = false
         var cameraLFO = CameraLFO()
+        var turntableDegrees: Double = 0
         var lfoBank = LFOBank()
         var flicker = FlickerGenerator()
 
@@ -329,7 +330,9 @@ final class RenderLoop {
                     particleSettings.flickerShadows = snapshot[.flickerShadows]
                     particleSettings.flickerWarmth = snapshot[.flickerWarmth]
                 }
-                particleSettings.camera.yawDegrees += orbit.x
+                // Turntable: the camera keeps circling at its own speed.
+                turntableDegrees = (turntableDegrees + Double(simDt * snapshot[.cameraTurntable])).truncatingRemainder(dividingBy: 360)
+                particleSettings.camera.yawDegrees += orbit.x + Float(turntableDegrees)
                 particleSettings.camera.pitchDegrees += orbit.y
 
                 let result = renderer.encodeFrame(into: cmd, slot: slot, uniforms: u, video: videoFrame?.texture,

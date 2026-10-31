@@ -15,6 +15,7 @@ struct ParamPanel: View {
         ("camera", "Camera"),
         ("color", "Color"),
         ("flicker", "Flicker"),
+        ("light", "Cone light"),
         ("trails", "Trails"),
         ("tilt", "Tilt-shift"),
         ("mask", "Image mask"),
@@ -29,7 +30,8 @@ struct ParamPanel: View {
     /// The boxes in this panel, in order. Every parameter of the groups above appears in
     /// exactly one (ParamPanelLayoutTests checks it).
     static let sections: [(title: String, ids: [ParamID])] = [
-        ("Particles", [.particleCount, .particleSize, .particleShape, .particleOpacity, .particleExposure, .particleFill]),
+        ("Particles", [.particleCount, .particleSize, .particleShape, .particleCubeSpin, .particleOpacity,
+                       .particleExposure, .particleFill]),
         ("Image", [.particleBrightness, .particleContrast, .particleSaturation, .particleSampling, .particleThreshold,
                    .particleSoftness, .particleEdge, .particleEdgeStrength, .particleEdgeColor]),
         ("Motion", [.particleFidelity, .particleDisplacement]),
@@ -40,7 +42,9 @@ struct ParamPanel: View {
                           .layersFrontSize, .layersFrontLight, .layersFrontMotion, .layersFrontPush,
                           .layersMidSize, .layersMidLight, .layersMidMotion, .layersMidPush,
                           .layersBackSize, .layersBackLight, .layersBackMotion, .layersBackPush]),
-        ("Camera", [.cameraYaw, .cameraPitch, .cameraRoll, .cameraDistance, .cameraFOV, .cameraPanX, .cameraPanY]),
+        ("Cone light", [.lightEnabled, .lightIntensity, .lightAmbient, .lightAngle, .lightSoftness,
+                        .lightX, .lightY, .lightZ]),
+        ("Camera", [.cameraTurntable, .cameraYaw, .cameraPitch, .cameraRoll, .cameraDistance, .cameraFOV, .cameraPanX, .cameraPanY]),
         ("Orbit", [.cameraLFODepth, .cameraLFORate, .cameraLFOSync, .cameraLFODivision, .cameraLFOShape, .cameraLFOPhase]),
         ("Color", [.colorPalette, .colorMapping, .colorPreservation]),
         ("Flicker", [.flickerEnabled, .flickerStyle, .flickerAmount, .flickerSpeed, .flickerShadows, .flickerWarmth,
@@ -68,6 +72,11 @@ struct ParamPanel: View {
                     PanelBox(title: section.title, group: Self.boxTitles) {
                         ForEach(section.ids.filter(isVisible), id: \.self) { id in
                             row(ParameterRegistry.definition(id))
+                        }
+                        if section.title == "Particles", registry.value(.particleShape) == Float(SpriteShapeCube.rawValue) {
+                            Text("Cubes cost about twice as much to draw as round or square particles (1M at 4K ≈ 8.5 ms). Around 250k at Size 5, or 60k at Size 14, keeps plenty of headroom and shows the cubes better.")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         if section.title == "Output" {
                             SyphonNameField()
@@ -144,6 +153,9 @@ struct ParamPanel: View {
         case .bloomThreshold, .bloomRadius: return registry.value(.bloomAmount) > 0
         case .trailsDecay, .trailsBlur, .trailsMode, .trailsHalfRes: return registry.value(.trailsAmount) > 0
         case .tiltPosition, .tiltWidth: return registry.value(.tiltBlur) > 0
+        case .particleCubeSpin: return registry.value(.particleShape) == Float(SpriteShapeCube.rawValue)
+        case .lightIntensity, .lightAmbient, .lightAngle, .lightSoftness, .lightX, .lightY, .lightZ:
+            return registry.value(.lightEnabled) >= 0.5
         case .maskScale, .maskSpeed: return registry.value(.maskAmount) > 0
         case .backgroundHue, .backgroundSaturation: return registry.value(.backgroundBrightness) > 0
         case .filmGrainSize: return registry.value(.filmGrain) > 0

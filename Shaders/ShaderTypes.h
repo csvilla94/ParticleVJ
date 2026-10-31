@@ -137,7 +137,18 @@ typedef struct {
     PVUInt tiltOn;             // 1 = tilt-shift: blend toward the blurred copy outside the band
     float tiltPosition;        // band center, 0 top .. 1 bottom
     float tiltWidth;           // sharp band height, fraction of the frame
-    float _pad1;
+    // Lit cubes + cone light (M3.4, reference 3). Lighting is done in view space.
+    matrix_float4x4 view;      // world → view (camera at the origin, looking down −z)
+    vector_float4 lightPosition; // xyz: the cone light in view space
+    vector_float4 lightAxis;   // xyz: unit direction the cone points, view space
+    PVUInt lightOn;            // 1 = cone light; 0 = cubes get a soft fixed key light, sprites none
+    float lightCosOuter;       // cos of the cone's half-angle (edge of the light)
+    float lightCosInner;       // cos where the soft roll-off starts (full light inside)
+    float lightIntensity;
+    float lightAmbient;        // light everywhere, so unlit areas aren't pure black (0 = they vanish)
+    float cubeSpin;            // each cube's tumble, turns per second
+    float _pad2;
+    float _pad3;
 } ParticleUniforms;
 
 
@@ -188,6 +199,7 @@ typedef struct {
 typedef enum {
     SpriteShapeRound = 0,
     SpriteShapeSquare = 1,
+    SpriteShapeCube = 2,       // a small shaded box (ray-cast impostor in the point sprite)
 } SpriteShape;
 
 /// What picks a particle's position along the palette gradient.

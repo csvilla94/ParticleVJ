@@ -19,13 +19,17 @@ struct ParticleCamera: Equatable, Sendable {
     /// Distance at which a plane one unit tall fills the vertical field of view.
     var fitDistance: Float { 0.5 / tan(fovDegrees * .pi / 360) }
 
-    func viewProjection(aspect: Float) -> simd_float4x4 {
+    /// World → view: the camera at the origin looking down −z.
+    var view: simd_float4x4 {
         let eye = fitDistance * max(distance, 0.05)
-        let view = Self.translation(panX, panY, -eye)
+        return Self.translation(panX, panY, -eye)
             * Self.rotationZ(rollDegrees * .pi / 180)
             * Self.rotationX(pitchDegrees * .pi / 180)
             * Self.rotationY(yawDegrees * .pi / 180)
-        return Self.perspective(fovY: fovDegrees * .pi / 180, aspect: aspect, near: 0.01, far: 100) * view
+    }
+
+    func viewProjection(aspect: Float) -> simd_float4x4 {
+        Self.perspective(fovY: fovDegrees * .pi / 180, aspect: aspect, near: 0.01, far: 100) * view
     }
 
     // Column-major matrices for Metal's clip space (z in 0…1).
