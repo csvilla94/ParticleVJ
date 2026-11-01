@@ -35,6 +35,9 @@ struct ClipsPanel: View {
                                 Text(url.deletingPathExtension().lastPathComponent)
                                     .lineLimit(1).truncationMode(.middle)
                                 Spacer()
+                                if library.repairing.contains(url) {
+                                    Text("fixing length…").font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                             .contentShape(Rectangle())
                         }
@@ -66,7 +69,7 @@ struct ClipsPanel: View {
             ForEach(library.downloads) { d in
                 DownloadRow(download: d)
             }
-            if library.downloads.contains(where: { $0.state != .running }) {
+            if library.downloads.contains(where: { $0.state != .running && $0.state != .finishing }) {
                 Button("Clear finished") { library.clearFinished() }.font(.caption)
             }
             if let error = library.lastError {
@@ -100,6 +103,9 @@ private struct DownloadRow: View {
                     Text("\(Int(download.progress * 100)) %").monospacedDigit().foregroundStyle(.secondary)
                     Button { library.cancel(download.id) } label: { Image(systemName: "xmark.circle") }
                         .buttonStyle(.borderless).accessibilityLabel("Cancel download")
+                case .finishing:
+                    Text("Finishing…").foregroundStyle(.secondary)
+                        .help("Rewriting YouTube's streaming file into a normal MP4 so its full length plays")
                 case .finished(let url):
                     Button("Play") { Task { await player.open(url) } }
                 case .cancelled:

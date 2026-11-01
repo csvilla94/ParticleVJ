@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class ClipLibrary: ObservableObject {
     struct Download: Identifiable, Equatable {
-        enum State: Equatable { case running, finished(URL), failed(String), cancelled }
+        enum State: Equatable { case running, finishing, finished(URL), failed(String), cancelled }
         let id = UUID()
         let source: String
         var title: String
@@ -20,6 +20,8 @@ final class ClipLibrary: ObservableObject {
     @Published private(set) var clips: [URL] = []
     @Published private(set) var downloads: [Download] = []
     @Published private(set) var lastError: String?
+    /// Clips being rewritten into a plain MP4 (see ClipRepair).
+    @Published private(set) var repairing: Set<URL> = []
 
     let folder: URL
     /// yt-dlp's location, or nil when it isn't installed.
@@ -37,6 +39,21 @@ final class ClipLibrary: ObservableObject {
         self.ytDLP = ytDLP
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         refresh()
+        repairAll()
+    }
+
+    /// Fixes clips downloaded before ClipRepair existed, one at a time, in the background.
+    func repairAll() {
+        let broken = clips.filter { Self.isMovie($0) && !repairing.contains($0) && ClipRepair.needsRepair($0) }
+        guard !broken.isEmpty else { return }
+        repairing.formUnion(broken)
+        Task {
+            for url in broken {
+                do { try await ClipRepair.repair(url) } catch { lastError = "Couldn't fix \(url.lastPathComponent): \(error.localizedDescription)" }
+                repairing.remove(url)
+            }
+            refresh()
+        }
     }
 
     nonisolated static func findYTDLP() -> URL? {
@@ -186,7 +203,7 @@ final class ClipLibrary: ObservableObject {
 
     /// Removes finished, failed and cancelled downloads from the list.
     func clearFinished() {
-        downloads.removeAll { $0.state != .running }
+        downloads.removeAll { $0.state != .running && $0.state != .finishing }
     }
 
     private func apply(_ lines: [OutputLine], to id: UUID) {
@@ -205,6 +222,24 @@ final class ClipLibrary: ObservableObject {
         processes[id] = nil
         apply(parsed, to: id)
         let file = parsed.compactMap { if case .file(let f) = $0 { return f } else { return nil } }.last
+        if reason != .uncaughtSignal, status == 0, let file {
+            let url = URL(fileURLWithPath: file)
+            if ClipRepair.needsRepair(url) {
+                update(id) { $0.progress = 1; $0.state = .finishing }
+                repairing.insert(url)
+                Task {
+                    do {
+                        try await ClipRepair.repair(url)
+                        update(id) { $0.state = .finished(url) }
+                    } catch {
+                        update(id) { $0.state = .failed("Downloaded, but \(error.localizedDescription)") }
+                    }
+                    repairing.remove(url)
+                    refresh()
+                }
+                return
+            }
+        }
         update(id) { d in
             if reason == .uncaughtSignal {
                 d.state = .cancelled
