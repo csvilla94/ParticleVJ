@@ -54,7 +54,7 @@ struct ParamPanel: View {
                         .lightX, .lightY, .lightZ]),
         ("Camera", [.cameraTurntable, .cameraYaw, .cameraPitch, .cameraRoll, .cameraDistance, .cameraFOV, .cameraPanX, .cameraPanY]),
         ("Orbit", [.cameraLFODepth, .cameraLFORate, .cameraLFOSync, .cameraLFODivision, .cameraLFOShape, .cameraLFOPhase]),
-        ("Color", [.colorPalette, .colorMapping, .colorPreservation]),
+        ("Color", [.colorPalette, .colorMapping, .colorPreservation, .colorCycle, .colorCycleMinutes, .colorCycleFade]),
         ("Flicker", [.flickerEnabled, .flickerStyle, .flickerAmount, .flickerSpeed, .flickerShadows, .flickerWarmth,
                      .flickerBlackout]),
         ("Trails", [.trailsAmount, .trailsDecay, .trailsBlur, .trailsMode, .trailsHalfRes]),
@@ -90,6 +90,9 @@ struct ParamPanel: View {
                         }
                         if section.title == "Quality" {
                             QualityStatus()
+                        }
+                        if section.title == "Color", registry.value(.colorCycle) >= 0.5 {
+                            PaletteCycleStatus()
                         }
                         if section.title == "Output" {
                             SyphonNameField()
@@ -167,7 +170,9 @@ struct ParamPanel: View {
     /// Palette mapping and blend only matter once a palette is chosen.
     private func isActive(_ id: ParamID) -> Bool {
         switch id {
-        case .colorMapping, .colorPreservation: return registry.value(.colorPalette) >= 0.5
+        case .colorMapping, .colorPreservation:
+            return registry.value(.colorPalette) >= 0.5 || registry.value(.colorCycle) >= 0.5
+        case .colorCycleMinutes, .colorCycleFade: return registry.value(.colorCycle) >= 0.5
         case .depthSmoothing:
             return registry.value(.depthSource) == Float(DepthSourceAI.rawValue) || registry.value(.layersEnabled) >= 0.5
         case _ where id.group == "layers" && id != .layersEnabled: return registry.value(.layersEnabled) >= 0.5
@@ -235,6 +240,25 @@ private struct PaletteTile: View {
 }
 
 /// Auto quality (M4.4): what's lowered now and the recent changes (live stats only).
+/// Palette cycle: what's showing now and when the next one starts.
+private struct PaletteCycleStatus: View {
+    @EnvironmentObject private var live: LiveStats
+
+    private static func name(_ palette: Int) -> String {
+        palette <= 0 ? HalloweenPalettes.clipColorsLabel
+            : HalloweenPalettes.all[min(palette, HalloweenPalettes.all.count) - 1].name
+    }
+
+    var body: some View {
+        let c = live.stats.paletteCycle
+        let wait = Int(c.secondsToNext.rounded(.up))
+        Text(c.blend > 0 ? "Fading: \(Self.name(c.current)) → \(Self.name(c.next))"
+             : "Now: \(Self.name(c.current)) · next in \(wait / 60):\(String(format: "%02d", wait % 60))")
+            .font(.caption).foregroundStyle(.secondary)
+            .help("Cycles through Clip colors and every palette in order, starting from the Palette above. Picking a palette starts over from it.")
+    }
+}
+
 private struct QualityStatus: View {
     @EnvironmentObject private var live: LiveStats
     @EnvironmentObject private var registry: ParameterRegistry

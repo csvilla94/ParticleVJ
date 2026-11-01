@@ -153,7 +153,13 @@ typedef struct {
     // (x px, width px, y center 0..1, reach 0..1); width > 0 light, < 0 dark, 0 = none.
     vector_float4 scratchLine[3];
     vector_float2 atmosDrift[3]; // each atmosphere layer's offset, in cells
-    vector_float2 _pad4;
+    // Palette cycle crossfade: the second palette and how far toward it (0 = not fading).
+    float paletteVNext;
+    float colorPreservationNext;
+    float paletteBlend;
+    float _pad4;
+    float _pad5;
+    float _pad6;
 } ParticleUniforms;
 
 

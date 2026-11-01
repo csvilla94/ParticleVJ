@@ -27,6 +27,9 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case colorPalette = "color.palette"
     case colorMapping = "color.mapping"
     case colorPreservation = "color.preservation"
+    case colorCycle = "color.cycle"
+    case colorCycleMinutes = "color.cycleMinutes"
+    case colorCycleFade = "color.cycleFade"
     case particleSoftness = "particles.softness"
     case particleShape = "particles.shape"
     case depthAmount = "depth.amount"
@@ -220,6 +223,7 @@ enum ParamUnit: String, Sendable {
     case seconds = "s"
     case decibels = "dB"
     case milliseconds = "ms"
+    case minutes = "min"
 }
 
 struct ParamChoice: Sendable, Hashable {
@@ -403,6 +407,12 @@ extension Parameter {
         // With a palette chosen: 1 = the clip's own colors, 0 = fully palette-colored.
         Parameter(.colorPreservation, name: "Color preservation", range: 0...1, default: 0.25,
                   modulatable: true),
+        // Palette cycle (owner request, 2026-10-31): step through Clip colors and every palette,
+        // crossfading, starting from the Palette chosen above.
+        Parameter(.colorCycle, name: "Cycle palettes", range: 0...1, default: 0, modulatable: false, kind: .toggle),
+        Parameter(.colorCycleMinutes, name: "Every", range: 0.5...60, default: 10, unit: .minutes,
+                  modulatable: false, step: 0.5),
+        Parameter(.colorCycleFade, name: "Crossfade", range: 0...60, default: 10, unit: .seconds, modulatable: false),
         // 3D (M1.7, reference 1): Z = (brightness + noise waves) × amount, in frame heights.
         // AI (M1.8): a monocular depth model on the Neural Engine replaces brightness, so
         // subjects and background separate by real distance. Smoothing eases between results.

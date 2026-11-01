@@ -48,6 +48,8 @@ struct FrameStats: Sendable {
     /// Auto quality (M4.4): the current step (0 = full) and recent changes.
     var qualityLevel = 0
     var qualityEvents: [QualityEvent] = []
+    /// Palette cycle: what's showing, what's next, and when.
+    var paletteCycle = PaletteCycle()
 }
 
 /// What the AI depth map was computed from. When it changes, results for the old source
@@ -172,6 +174,7 @@ final class RenderLoop {
         var governor = QualityGovernor()
         var lfoBank = LFOBank()
         var flicker = FlickerGenerator()
+        var paletteCycle = PaletteCycle()
 
         // One-second stats window, measured on this thread.
         var windowStart = FrameClock.now()
@@ -360,6 +363,10 @@ final class RenderLoop {
                 turntableDegrees = (turntableDegrees + Double(simDt * snapshot[.cameraTurntable])).truncatingRemainder(dividingBy: 360)
                 particleSettings.camera.yawDegrees += orbit.x + Float(turntableDegrees)
                 particleSettings.camera.pitchDegrees += orbit.y
+                paletteCycle.advance(dt: Double(simDt), enabled: snapshot.bool(.colorCycle),
+                                     chosen: particleSettings.palette, steps: HalloweenPalettes.all.count + 1,
+                                     minutes: snapshot[.colorCycleMinutes], fadeSeconds: snapshot[.colorCycleFade])
+                paletteCycle.apply(to: &particleSettings)
                 if mode == .particles { governor.current.apply(to: &particleSettings) }
 
                 let result = renderer.encodeFrame(into: cmd, slot: slot, uniforms: u, video: videoFrame?.texture,
@@ -435,6 +442,7 @@ final class RenderLoop {
                     }
                     s.qualityLevel = governor.level
                     s.qualityEvents = governor.events
+                    s.paletteCycle = paletteCycle
                     shown = s
                     statsLog?.record(s, particles: particleCount, width: output.width, height: output.height,
                                      dropped: dropped)

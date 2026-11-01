@@ -14,6 +14,9 @@ struct ParticleSettings {
     var sampling: Float      // 0..1
     var opacity: Float       // 0..1
     var palette: Int         // 0 = clip colors, 1… = HalloweenPalettes.all[palette - 1]
+    /// Palette cycle: the palette being faded to, and how far (0 = none).
+    var paletteNext: Int
+    var paletteBlend: Float = 0
     var mapping: PaletteMapping
     var colorPreservation: Float
     var alphaOutput: Bool
@@ -98,6 +101,7 @@ struct ParticleSettings {
         sampling = snapshot[.particleSampling]
         opacity = snapshot[.particleOpacity]
         palette = Int(snapshot[.colorPalette].rounded())
+        paletteNext = palette
         mapping = PaletteMapping(rawValue: UInt32(snapshot[.colorMapping].rounded()))
         colorPreservation = snapshot[.colorPreservation]
         alphaOutput = snapshot.bool(.outputAlpha)
@@ -324,9 +328,12 @@ final class ParticleSystem {
         u.brightness = settings.brightness
         u.contrast = settings.contrast
         // "Clip colors" ignores the palette entirely, whatever Color preservation is set to.
-        let row = settings.palette - 1
+        let row = settings.palette - 1, nextRow = settings.paletteNext - 1
         u.colorPreservation = row < 0 ? 1 : settings.colorPreservation
         u.paletteV = PaletteTexture.v(row: min(max(row, 0), paletteCount - 1), count: paletteCount)
+        u.colorPreservationNext = nextRow < 0 ? 1 : settings.colorPreservation
+        u.paletteVNext = PaletteTexture.v(row: min(max(nextRow, 0), paletteCount - 1), count: paletteCount)
+        u.paletteBlend = settings.paletteBlend
         u.paletteMapping = settings.mapping.rawValue
         u.opacity = settings.opacity
         u.alphaOutput = settings.alphaOutput ? 1 : 0

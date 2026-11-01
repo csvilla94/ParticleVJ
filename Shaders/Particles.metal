@@ -222,14 +222,17 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
         default:                   t = perceptual; break;
     }
     constexpr sampler paletteSampler(filter::linear, address::clamp_to_edge);
-    float3 paletteColor = palettes.sample(paletteSampler, float2(t, u.paletteV), level(0)).rgb;
     // Brightness mapping already carries the picture (palettes run dark → light). For
     // height and speed the palette only picks the tint, so keep the source's brightness
     // or the image would vanish into a plain gradient.
-    if (u.paletteMapping != PaletteMappingLuminance) {
-        paletteColor *= saturate(perceptual * 1.25);
-    }
+    float tintScale = u.paletteMapping != PaletteMappingLuminance ? saturate(perceptual * 1.25) : 1.0;
+    float3 paletteColor = palettes.sample(paletteSampler, float2(t, u.paletteV), level(0)).rgb * tintScale;
     float3 color = mix(paletteColor, lin, u.colorPreservation);
+    // Palette cycle: crossfade toward the next palette (or the clip's own colors).
+    if (u.paletteBlend > 0.0) {
+        float3 nextPalette = palettes.sample(paletteSampler, float2(t, u.paletteVNext), level(0)).rgb * tintScale;
+        color = mix(color, mix(nextPalette, lin, u.colorPreservationNext), u.paletteBlend);
+    }
     // A fixed edge color glows through any palette (reference 4: ember edges on a grey picture).
     if (u.edge > 0.0 && u.edgeTint.a > 0.0) {
         color = mix(color, u.edgeTint.rgb * outline, u.edge * u.edgeTint.a);
