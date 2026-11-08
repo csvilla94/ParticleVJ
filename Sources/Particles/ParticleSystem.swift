@@ -57,6 +57,8 @@ struct ParticleSettings {
     var depthFromAI: Bool
     /// Depth layers; they need the AI depth map, so they're off until one is bound.
     var layersEnabled: Bool
+    var personMode: PersonMode
+    var personAmount: Float
     var layerShow: SIMD4<Float>
     var layerFar: Float
     var layerNear: Float
@@ -140,6 +142,8 @@ struct ParticleSettings {
         turbulenceSpeed = snapshot[.cloudTurbulenceSpeed]
         depthFromAI = snapshot[.depthSource] == Float(DepthSourceAI.rawValue)
         layersEnabled = snapshot.bool(.layersEnabled)
+        personMode = PersonMode(rawValue: UInt32(snapshot[.personMode].rounded()))
+        personAmount = snapshot[.personAmount]
         layerShow = (LayerShow(rawValue: snapshot[.layersShow].rounded()) ?? .all).mask
         layerFar = snapshot[.layersFar]
         layerNear = snapshot[.layersNear]
@@ -284,7 +288,8 @@ final class ParticleSystem {
 
     /// Writes this frame's uniforms. Returns them so the tonemap pass can share the buffer.
     func prepare(slot: Int, settings: ParticleSettings, homeRect: HomeRect, outputSize: SIMD2<Float>,
-                 time: Float, dt: Float, aiDepth: Bool = false) -> (uniforms: MTLBuffer, grid: ParticleGrid) {
+                 time: Float, dt: Float, aiDepth: Bool = false,
+                 personMask: Bool = false) -> (uniforms: MTLBuffer, grid: ParticleGrid) {
         let rectPx = SIMD2(homeRect.width * outputSize.x, homeRect.height * outputSize.y)
         let grid = ParticleGrid(maxCount: min(settings.requestedCount, Self.maxParticles),
                                 aspect: Double(rectPx.x / max(rectPx.y, 1)))
@@ -346,6 +351,9 @@ final class ParticleSystem {
         // `aiDepth`: a depth map is bound (for Z, layers, or both).
         u.depthSource = aiDepth && settings.depthFromAI ? DepthSourceAI.rawValue : DepthSourceBrightness.rawValue
         u.layersOn = aiDepth && settings.layersEnabled ? 1 : 0
+        // `personMask`: a person mask is bound (until the first result, nothing is cut).
+        u.personMode = personMask ? settings.personMode.rawValue : PersonModeOff.rawValue
+        u.personAmount = settings.personAmount
         u.layerFar = settings.layerFar
         u.layerNear = settings.layerNear
         u.layerSoftness = settings.layerSoftness
@@ -416,7 +424,8 @@ final class ParticleSystem {
 
     /// Re-seeds (if the grid or area changed) and simulates. `source` must be an sRGB view.
     func encodeSimulation(into commandBuffer: MTLCommandBuffer, slot: Int, grid: ParticleGrid,
-                          homeRect: HomeRect, source: MTLTexture, depthMap: MTLTexture? = nil, perf: PerfMonitor) {
+                          homeRect: HomeRect, source: MTLTexture, depthMap: MTLTexture? = nil,
+                          personMask: MTLTexture? = nil, perf: PerfMonitor) {
         let pass = MTLComputePassDescriptor()
         perf.attach(.simulate, slot: slot, to: pass)
         guard let enc = commandBuffer.makeComputeCommandEncoder(descriptor: pass) else { return }
@@ -437,6 +446,7 @@ final class ParticleSystem {
         enc.setTexture(source, index: Int(TextureIndexSource.rawValue))
         enc.setTexture(paletteTexture, index: Int(TextureIndexPalette.rawValue))
         enc.setTexture(depthMap ?? depthPlaceholder, index: Int(TextureIndexDepth.rawValue))
+        enc.setTexture(personMask ?? depthPlaceholder, index: Int(TextureIndexPersonMask.rawValue))
         enc.dispatchThreads(threads, threadsPerThreadgroup: Self.groupSize(simulatePipeline))
         enc.endEncoding()
     }

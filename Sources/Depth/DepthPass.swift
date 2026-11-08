@@ -12,31 +12,43 @@ struct DepthFrameRequest {
 
 /// GPU side of AI depth: writes the model's input from the source, and keeps a smoothed,
 /// normalized depth map (0 far .. 1 near, model resolution) that the particles sample.
-/// Both run in one small compute pass.
+/// Both run in one small compute pass. The person cut-out uses a second instance for
+/// Vision's mask (`pass: .person`).
 final class DepthPass {
+    private let device: MTLDevice
     private let inputPipeline: MTLComputePipelineState
     private let smoothPipeline: MTLComputePipelineState
-    /// Ping-pong pair: each frame reads one and writes the other.
-    private let smoothed: [MTLTexture]
+    private let gpuPass: GPUPass
+    private let label: String
+    /// Ping-pong pair at the result's size: each frame reads one and writes the other.
+    private var smoothed: [MTLTexture] = []
     private var current = 0
 
-    init(device: MTLDevice, library: MTLLibrary) throws {
+    init(device: MTLDevice, library: MTLLibrary, pass: GPUPass = .depth, label: String = "Depth map") throws {
         func kernel(_ name: String) throws -> MTLComputePipelineState {
             guard let fn = library.makeFunction(name: name) else { throw GPUError.creationFailed("kernel \(name)") }
             return try device.makeComputePipelineState(function: fn)
         }
+        self.device = device
         inputPipeline = try kernel("depthInput")
         smoothPipeline = try kernel("depthSmooth")
-        smoothed = try (0..<2).map { i in
-            let desc = MTLTextureDescriptor.texture2DDescriptor(
-                pixelFormat: .r16Float, width: DepthEstimator.inputWidth, height: DepthEstimator.inputHeight,
-                mipmapped: false)
+        gpuPass = pass
+        self.label = label
+    }
+
+    /// Makes the smoothed pair match the result's size; true when they're new (nothing to ease from).
+    private func fit(width: Int, height: Int) -> Bool {
+        guard smoothed.first.map({ $0.width != width || $0.height != height }) ?? true else { return false }
+        smoothed = (0..<2).compactMap { i in
+            let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: width, height: height,
+                                                                mipmapped: false)
             desc.usage = [.shaderRead, .shaderWrite]
             desc.storageMode = .private
-            guard let t = device.makeTexture(descriptor: desc) else { throw GPUError.creationFailed("depth map") }
-            t.label = "Depth map (smoothed) \(i)"
+            let t = device.makeTexture(descriptor: desc)
+            t?.label = "\(label) (smoothed) \(i)"
             return t
         }
+        return true
     }
 
     /// Encodes the capture and/or smoothing for this frame. Returns the depth map for the
@@ -46,9 +58,9 @@ final class DepthPass {
                 source: MTLTexture, homeRect: HomeRect, perf: PerfMonitor) -> MTLTexture? {
         guard request.capture != nil || request.map != nil else { return nil }
         let pass = MTLComputePassDescriptor()
-        perf.attach(.depth, slot: slot, to: pass)
+        perf.attach(gpuPass, slot: slot, to: pass)
         guard let enc = commandBuffer.makeComputeCommandEncoder(descriptor: pass) else { return nil }
-        enc.label = "AI depth"
+        enc.label = label
 
         var u = DepthUniforms()
         u.homeRect = homeRect.simd
@@ -66,9 +78,11 @@ final class DepthPass {
 
         var result: MTLTexture?
         if let map = request.map {
+            let fresh = fit(width: map.texture.width, height: map.texture.height)
+            guard smoothed.count == 2 else { enc.endEncoding(); return nil }
             u.depthLow = map.low
             u.depthHigh = map.high
-            u.blend = min(max(request.blend, 0), 1)
+            u.blend = fresh ? 1 : min(max(request.blend, 0), 1)
             let previous = smoothed[current]
             current ^= 1
             let next = smoothed[current]

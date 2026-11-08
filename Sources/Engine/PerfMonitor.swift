@@ -6,6 +6,7 @@ enum GPUPass: Int, CaseIterable, Sendable {
     case source
     case mips
     case depth
+    case person
     case simulate
     case particles
     case post
@@ -19,6 +20,7 @@ enum GPUPass: Int, CaseIterable, Sendable {
         case .source: return "Source"
         case .mips: return "Mips"
         case .depth: return "Depth"
+        case .person: return "Person"
         case .simulate: return "Sim"
         case .particles: return "Draw"
         case .post: return "Post"

@@ -33,6 +33,10 @@ struct FrameStats: Sendable {
     var depthMapsPerSecond: Double = 0
     var depthLatencyMs: Double = 0
     var depthInUse = false
+    /// Person cut-out (nil when off): Vision's state, masks per second, average time per mask.
+    var personState: DepthModelState?
+    var personMapsPerSecond: Double = 0
+    var personLatencyMs: Double = 0
     /// Audio input level after Input gain (linear), from the render thread's meter.
     var audio = AudioLevels()
     /// Band levels and transients (the M2.3 modulation sources), and hits per second per band.
@@ -80,6 +84,8 @@ final class RenderLoop {
     let stats = TryLockBox(FrameStats())
     /// Nil if its buffers couldn't be created; AI depth then reports as failed.
     let depthEstimator: DepthEstimator?
+    /// Nil if its buffers couldn't be created; the cut-out then reports as failed.
+    let personSegmenter: PersonSegmenter?
 
     private let params: TryLockBox<ParamSnapshot>
     private let video: TryLockBox<(any VideoSource)?>
@@ -107,6 +113,7 @@ final class RenderLoop {
         perf = PerfMonitor(device: renderer.gpu.device, framesInFlight: Self.framesInFlight)
         preview = PreviewPresenter(renderer: renderer, perf: perf)
         depthEstimator = try? DepthEstimator(device: renderer.gpu.device)
+        personSegmenter = try? PersonSegmenter(device: renderer.gpu.device)
     }
 
     func start() {
@@ -169,6 +176,15 @@ final class RenderLoop {
         var depthCounts = (maps: 0, latencyMs: 0.0)
         var depthInUse = false
         var depthWanted = false
+        // Person cut-out: the same bookkeeping as AI depth, for Vision's masks.
+        var personKey: DepthSourceKey?
+        var personSourceID = 0
+        var personGeneration = 0
+        var personCapturedGeneration = -1
+        var personMap: DepthMap?
+        var personSmoothedSourceID = -1
+        var personCounts = (maps: 0, latencyMs: 0.0)
+        var personWanted = false
         var cameraLFO = CameraLFO()
         var turntableDegrees: Double = 0
         var governor = QualityGovernor()
@@ -346,6 +362,42 @@ final class RenderLoop {
                     depthSmoothedSourceID = -1
                 }
 
+                var personRequest: DepthFrameRequest?
+                var personCapture: (segmenter: PersonSegmenter, sourceID: Int)?
+                personWanted = mode == .particles && snapshot[.personMode] != Float(PersonModeOff.rawValue)
+                if personWanted, let segmenter = personSegmenter {
+                    segmenter.activate()
+                    _ = segmenter.quality.trySet(Int(snapshot[.personQuality].rounded()))
+                    let key = DepthSourceKey(video: videoSource.map { ObjectIdentifier($0) },
+                                             videoSize: u.videoSize, outputSize: u.outputSize, fillMode: u.fillMode)
+                    if key != personKey {
+                        personKey = key
+                        personSourceID += 1
+                        personGeneration += 1
+                    }
+                    if videoFrame == nil || isNewVideoFrame { personGeneration += 1 }
+                    if let latest = segmenter.latest.tryGet(), let latest, latest.sourceID == personSourceID {
+                        personMap = latest
+                    }
+                    var capture: MTLTexture?
+                    if personGeneration != personCapturedGeneration, segmenter.tryClaimInput() {
+                        capture = segmenter.inputTexture
+                        personCapturedGeneration = personGeneration
+                        personCapture = (segmenter, personSourceID)
+                    }
+                    var blend: Float = 1
+                    if let personMap, personMap.sourceID == personSmoothedSourceID {
+                        let tau = snapshot[.personSmoothing]
+                        blend = tau > 0.001 ? 1 - exp(-simDt / tau) : 1
+                    }
+                    personSmoothedSourceID = personMap?.sourceID ?? -1
+                    personRequest = DepthFrameRequest(map: personMap, capture: capture, blend: blend)
+                } else {
+                    personKey = nil
+                    personMap = nil
+                    personSmoothedSourceID = -1
+                }
+
                 // Camera orbit LFO, around wherever Angle and Tilt are set.
                 var particleSettings = ParticleSettings(snapshot)
                 let orbit = cameraLFO.advance(dt: simDt, rate: snapshot[.cameraLFORate],
@@ -380,7 +432,8 @@ final class RenderLoop {
                     ? Renderer.FrameResult(passes: [], particleCount: particleCount)
                     : renderer.encodeFrame(into: cmd, slot: slot, uniforms: u, video: videoFrame?.texture,
                                            mode: mode, particleSettings: particleSettings,
-                                           dt: simDt, perf: perf, depthRequest: depthRequest)
+                                           dt: simDt, perf: perf, depthRequest: depthRequest,
+                                           personRequest: personRequest)
                 depthInUse = result.usedAIDepth
                 particleCount = result.particleCount
                 syphon.publish(output, on: cmd)
@@ -390,12 +443,15 @@ final class RenderLoop {
                 let semaphore = inFlight
                 let frameInUse = videoFrame
                 let depthInFrame = depthRequest?.map
+                let personInFrame = personRequest?.map
                 cmd.addCompletedHandler { buffer in
                     // Keep the video texture (and its IOSurface) alive until the GPU is done.
                     withExtendedLifetime(frameInUse) {}
                     withExtendedLifetime(depthInFrame) {}
+                    withExtendedLifetime(personInFrame) {}
                     // The model's input is written; hand it over.
                     if let depthCapture { depthCapture.estimator.inputWritten(sourceID: depthCapture.sourceID) }
+                    if let personCapture { personCapture.segmenter.inputWritten(sourceID: personCapture.sourceID) }
                     perf.frameCompleted(buffer, slot: completedSlot, encoded: result.passes)
                     semaphore.signal()
                 }
@@ -435,6 +491,9 @@ final class RenderLoop {
                     if let counts = depthEstimator?.takeCounts() { depthCounts = counts }
                     s.depthMapsPerSecond = Double(depthCounts.maps) / seconds
                     s.depthLatencyMs = depthCounts.latencyMs
+                    if let counts = personSegmenter?.takeCounts() { personCounts = counts }
+                    s.personMapsPerSecond = Double(personCounts.maps) / seconds
+                    s.personLatencyMs = personCounts.latencyMs
                     s.depthInUse = depthInUse
                     s.audio = audioMeter.levels
                     s.bands = audioMeter.bands
@@ -491,6 +550,13 @@ final class RenderLoop {
                         s.depthState = .failed("couldn't create the model's buffers")
                     }
                     s.depthInUse = depthInUse
+                    if !personWanted {
+                        s.personState = nil
+                    } else if let segmenter = personSegmenter {
+                        s.personState = segmenter.state.tryGet() ?? shown.personState ?? .loading
+                    } else {
+                        s.personState = .failed("couldn't create Vision's buffers")
+                    }
                     s.audio = audioMeter.levels
                     s.bands = audioMeter.bands
                     s.modulation = modulator.offsets

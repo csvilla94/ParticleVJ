@@ -319,3 +319,15 @@ About 10 % less tonemap time (≈ 0.05 ms). Same look: scratches, specks, grain 
 - **Shared bloom / tilt-shift downsample:** would save one full HDR read only when both are on, smaller than the run-to-run noise.
 - **Trails** at full resolution cost ≈ 0.8 ms; Trails → Half resolution already exists for heavier scenes.
 
+## Person cut-out (2026-11-08)
+
+Apple Vision person segmentation, Cut-out → Only people, 1080p 30 fps clip, 4K output, 1M particles, live (`PVJ_STATS_LOG`, `docs/benchmarks/person-cutout-q*.csv`).
+
+| Quality | fps | Masks/s | Vision ms per mask | Person GPU pass (ms) | Dropped |
+|---|---|---|---|---|---|
+| Fast | 60.0 | 30.0 | 6.0 | 0.04 | 0 |
+| Balanced | 60.0 | 30.0 | 20.1 | 0.06 | 0 |
+| Accurate | 60.0 | 16.6 | 41.4 | 0.21 | 0 |
+
+Fast and Balanced keep up with every frame of a 30 fps clip; Accurate updates about every other frame, and Smoothing eases between masks.
+

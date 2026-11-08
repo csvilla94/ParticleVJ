@@ -160,6 +160,10 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case morphDivision = "morph.division"
     case governorEnabled = "governor.enabled"
     case showFreeze = "show.freeze"
+    case personMode = "person.mode"
+    case personAmount = "person.amount"
+    case personQuality = "person.quality"
+    case personSmoothing = "person.smoothing"
     case layersMidSize = "layers.mid.size"
     case layersMidLight = "layers.mid.light"
     case layersMidMotion = "layers.mid.motion"
@@ -513,6 +517,16 @@ extension Parameter {
         // Panic key (owner request, 2026-11-08): hold the output on its current frame. A show
         // control, not part of a look (never saved in presets).
         Parameter(.showFreeze, name: "Freeze", range: 0...1, default: 0, modulatable: false, kind: .toggle),
+        // Person cut-out (owner request, 2026-11-08): Apple Vision finds people in the picture.
+        Parameter(.personMode, name: "Cut-out", range: 0...2, default: Float(PersonModeOff.rawValue), modulatable: false,
+                  kind: .choice([ParamChoice(value: Float(PersonModeOff.rawValue), label: "Off"),
+                                 ParamChoice(value: Float(PersonModeKeep.rawValue), label: "Only people"),
+                                 ParamChoice(value: Float(PersonModeRemove.rawValue), label: "Remove people")])),
+        Parameter(.personAmount, name: "Amount", range: 0...1, default: 1, modulatable: true),
+        Parameter(.personQuality, name: "Quality", range: 0...2, default: 1, modulatable: false,
+                  kind: .choice([ParamChoice(value: 0, label: "Fast"), ParamChoice(value: 1, label: "Balanced"),
+                                 ParamChoice(value: 2, label: "Accurate (slow)")])),
+        Parameter(.personSmoothing, name: "Smoothing", range: 0...1, default: 0.1, unit: .seconds, modulatable: false),
         // Preset morph (M4.1): loading a preset glides there over Morph time (0 = instant), or over
         // a number of beats when synced to the tempo. Not part of a preset.
         Parameter(.morphTime, name: "Morph time", range: 0...30, default: 0, unit: .seconds, modulatable: false),

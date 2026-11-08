@@ -99,6 +99,7 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
                               texture2d<float> source [[texture(TextureIndexSource)]],
                               texture2d<float> palettes [[texture(TextureIndexPalette)]],
                               texture2d<float> depthMap [[texture(TextureIndexDepth)]],
+                              texture2d<float> personMask [[texture(TextureIndexPersonMask)]],
                               uint id [[thread_position_in_grid]]) {
     if (id >= u.count) return;
     Particle p = particles[id];
@@ -156,6 +157,12 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
         layerLight = dot(w, u.layerLight.xyz);
         motion = dot(w, u.layerMotion.xyz);
         push = dot(w, u.layerPush.xyz);
+    }
+    // Person cut-out: keep only people, or take them out, by Apple Vision's mask.
+    if (u.personMode != PersonModeOff) {
+        float person = sampleDepthMap(personMask, p.home, u);
+        float keep = u.personMode == PersonModeKeep ? person : 1.0 - person;
+        visible *= mix(1.0, keep, u.personAmount);
     }
 
     // Displacement: each particle orbits its home in its own direction, further when brighter.

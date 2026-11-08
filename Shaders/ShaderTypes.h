@@ -157,8 +157,9 @@ typedef struct {
     float paletteVNext;
     float colorPreservationNext;
     float paletteBlend;
-    float _pad4;
-    float _pad5;
+    // Person cut-out (owner request, 2026-11-08): Apple Vision's person mask at the home.
+    PVUInt personMode;         // PersonMode; PersonModeOff until a mask is bound
+    float personAmount;        // 0..1 how fully the cut applies
     float _pad6;
 } ParticleUniforms;
 
@@ -172,6 +173,13 @@ typedef struct {
 } TrailUniforms;
 
 /// How trails combine with the particles.
+/// What the person mask does to the particles.
+typedef enum {
+    PersonModeOff = 0,
+    PersonModeKeep = 1,        // only people show
+    PersonModeRemove = 2,      // people are taken out
+} PersonMode;
+
 typedef enum {
     TrailModeOver = 0,         // trails over everything (the brighter of the two shows)
     TrailModeUnder = 1,        // trails only where no particle covers the pixel now
@@ -241,6 +249,7 @@ typedef enum {
     TextureIndexMaskImage = 9,   // the source image (linear) for the noise mask
     TextureIndexTilt = 10,       // quarter-resolution blurred particle light (tilt-shift)
     TextureIndexMaskNoise = 11,  // eighth-resolution noise mask
+    TextureIndexPersonMask = 12, // smoothed person mask (1 = person), covers homeRect
 } TextureIndex;
 
 #endif /* ShaderTypes_h */

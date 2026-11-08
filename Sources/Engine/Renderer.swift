@@ -25,6 +25,8 @@ final class Renderer {
         var particleCount: Int
         /// The particles used the AI depth map this frame.
         var usedAIDepth = false
+        /// The particles were cut by the person mask this frame.
+        var usedPersonMask = false
     }
 
     let gpu: GPUContext
@@ -42,6 +44,7 @@ final class Renderer {
     private let particles: ParticleSystem
     private let tonemap: TonemapPass
     private let depth: DepthPass
+    private let person: DepthPass
     private let bloom: BloomPass
     private let trails: TrailsPass
     private let postPrep: PostPrepPass
@@ -60,6 +63,7 @@ final class Renderer {
                                        framesInFlight: framesInFlight)
         tonemap = try TonemapPass(device: device, library: gpu.library, outputFormat: Self.outputPixelFormat)
         depth = try DepthPass(device: device, library: gpu.library)
+        person = try DepthPass(device: device, library: gpu.library, pass: .person, label: "Person mask")
         bloom = try BloomPass(device: device, library: gpu.library)
         trails = try TrailsPass(device: device, library: gpu.library)
         postPrep = try PostPrepPass(device: device, library: gpu.library)
@@ -124,7 +128,8 @@ final class Renderer {
     /// the two small uniform structs for this slot.
     func encodeFrame(into commandBuffer: MTLCommandBuffer, slot: Int, uniforms: FrameUniforms,
                      video: MTLTexture?, mode: OutputMode, particleSettings: ParticleSettings,
-                     dt: Float, perf: PerfMonitor, depthRequest: DepthFrameRequest? = nil) -> FrameResult {
+                     dt: Float, perf: PerfMonitor, depthRequest: DepthFrameRequest? = nil,
+                     personRequest: DepthFrameRequest? = nil) -> FrameResult {
         var u = uniforms
         memcpy(uniformBuffers[slot].contents(), &u, MemoryLayout<FrameUniforms>.stride)
 
@@ -167,11 +172,17 @@ final class Renderer {
                                     homeRect: homeRect, perf: perf)
             passes.insert(.depth)
         }
+        var personMask: MTLTexture?
+        if let personRequest, personRequest.capture != nil || personRequest.map != nil {
+            personMask = person.encode(into: commandBuffer, slot: slot, request: personRequest, source: t.source,
+                                       homeRect: homeRect, perf: perf)
+            passes.insert(.person)
+        }
         let (particleUniforms, grid) = particles.prepare(slot: slot, settings: particleSettings, homeRect: homeRect,
                                                          outputSize: outputSize, time: u.time, dt: dt,
-                                                         aiDepth: depthMap != nil)
+                                                         aiDepth: depthMap != nil, personMask: personMask != nil)
         particles.encodeSimulation(into: commandBuffer, slot: slot, grid: grid, homeRect: homeRect,
-                                   source: t.sourceLinear, depthMap: depthMap, perf: perf)
+                                   source: t.sourceLinear, depthMap: depthMap, personMask: personMask, perf: perf)
         particles.encodeDraw(into: commandBuffer, slot: slot, grid: grid, shape: particleSettings.shape, target: t.hdr, depthMap: depthMap, perf: perf)
         if particleSettings.tiltBlur > 0 || particleSettings.maskAmount > 0 {
             postPrep.encode(into: commandBuffer, slot: slot, hdr: t.hdr, uniforms: particleUniforms,
@@ -194,7 +205,8 @@ final class Renderer {
         tonemap.encode(into: commandBuffer, slot: slot, hdr: t.hdr, bloom: t.bloomA, trails: trailTexture ?? t.bloomA,
                        image: t.sourceLinear, tilt: postPrep.tiltTexture ?? t.bloomA,
                        maskNoise: postPrep.maskTexture ?? t.bloomA, output: t.output, uniforms: particleUniforms, perf: perf)
-        return FrameResult(passes: passes, particleCount: grid.count, usedAIDepth: depthMap != nil)
+        return FrameResult(passes: passes, particleCount: grid.count, usedAIDepth: depthMap != nil,
+                           usedPersonMask: personMask != nil)
     }
 
     /// Video (aspect-fit) or the test signal, plus the optional test pattern, into `target`.

@@ -14,6 +14,7 @@ struct ParamPanel: View {
         ("cloud", "Living cloud"),
         ("depth", "Depth (3D)"),
         ("layers", "Depth layers"),
+        ("person", "Person cut-out"),
         ("camera", "Camera"),
         ("color", "Color"),
         ("flicker", "Flicker"),
@@ -53,6 +54,7 @@ struct ParamPanel: View {
                           .layersFrontSize, .layersFrontLight, .layersFrontMotion, .layersFrontPush,
                           .layersMidSize, .layersMidLight, .layersMidMotion, .layersMidPush,
                           .layersBackSize, .layersBackLight, .layersBackMotion, .layersBackPush]),
+        ("Person cut-out", [.personMode, .personAmount, .personQuality, .personSmoothing]),
         ("Cone light", [.lightEnabled, .lightIntensity, .lightAmbient, .lightAngle, .lightSoftness,
                         .lightX, .lightY, .lightZ]),
         ("Camera", [.cameraTurntable, .cameraYaw, .cameraPitch, .cameraRoll, .cameraDistance, .cameraFOV, .cameraPanX, .cameraPanY]),
@@ -89,6 +91,9 @@ struct ParamPanel: View {
                             Text("Cubes cost about twice as much to draw as round or square particles (1M at 4K ≈ 8.5 ms). Around 250k at Size 5, or 60k at Size 14, keeps plenty of headroom and shows the cubes better.")
                                 .font(.caption).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if section.title == "Person cut-out", registry.value(.personMode) != Float(PersonModeOff.rawValue) {
+                            PersonStatus()
                         }
                         if section.title == "Show" {
                             SafePresetStatus()
@@ -185,6 +190,8 @@ struct ParamPanel: View {
         case .bloomThreshold, .bloomRadius: return registry.value(.bloomAmount) > 0
         case .trailsDecay, .trailsBlur, .trailsMode, .trailsHalfRes: return registry.value(.trailsAmount) > 0
         case .tiltPosition, .tiltWidth: return registry.value(.tiltBlur) > 0
+        case .personAmount, .personQuality, .personSmoothing:
+            return registry.value(.personMode) != Float(PersonModeOff.rawValue)
         case .particleCubeSpin: return registry.value(.particleShape) == Float(SpriteShapeCube.rawValue)
         case .lightIntensity, .lightAmbient, .lightAngle, .lightSoftness, .lightX, .lightY, .lightZ:
             return registry.value(.lightEnabled) >= 0.5
@@ -309,6 +316,29 @@ private struct QualityStatus: View {
 }
 
 /// What the AI depth model is doing, from the render loop's stats.
+/// Person cut-out: whether Vision is producing masks, and how fast.
+private struct PersonStatus: View {
+    @EnvironmentObject private var live: LiveStats
+
+    var body: some View {
+        let s = live.stats
+        Group {
+            switch s.personState {
+            case .failed(let message)?:
+                Text("Person detection failed: \(message)").foregroundStyle(.orange)
+            case .ready? where s.personMapsPerSecond > 0:
+                Text(String(format: "Finding people: %.0f masks/s, %.0f ms each (Apple Vision)",
+                            s.personMapsPerSecond, s.personLatencyMs))
+                    .foregroundStyle(.secondary)
+            default:
+                Text("Starting person detection…").foregroundStyle(.secondary)
+            }
+        }
+        .font(.caption)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 private struct AIDepthStatus: View {
     @EnvironmentObject private var live: LiveStats
 
