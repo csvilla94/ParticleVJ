@@ -3,6 +3,11 @@ import Foundation
 /// Tempo settings for one frame, from the parameter snapshot.
 struct TempoSettings {
     var manual = false
+    /// Follow MIDI beat clock (owner request, 2026-11-08: the CDJs' tempo).
+    var midiClock = false
+    /// The clock's latest reading and this frame's FrameClock time (set by the render loop).
+    var clock = MIDIClock.Reading()
+    var now: UInt64 = 0
     var manualBPM: Float = 120
     /// ½×, 1×, 2× on the detected tempo (fixes half / double-time guesses).
     var multiplier: Float = 1
@@ -13,6 +18,7 @@ struct TempoSettings {
 
     init(_ s: ParamSnapshot) {
         manual = s[.tempoMode] == TempoMode.manual.rawValue
+        midiClock = s[.tempoMode] == TempoMode.midiClock.rawValue
         manualBPM = s[.tempoManualBPM]
         multiplier = s[.tempoMultiplier]
         minBPM = s[.tempoMinBPM]
@@ -23,6 +29,16 @@ struct TempoSettings {
 enum TempoMode: Float {
     case auto = 0
     case manual = 1
+    case midiClock = 2
+}
+
+/// Whether MIDI clock is arriving (Mode → MIDI clock only).
+enum ClockStatus: Sendable, Equatable {
+    case off            // another tempo mode
+    case waiting        // no clock yet
+    case receiving
+    case stopped        // a Stop message; the beat keeps going at the last tempo
+    case lost           // ticks stopped arriving; the beat keeps going at the last tempo
 }
 
 /// What the tempo is doing, for the UI and for modulation.
@@ -35,6 +51,8 @@ struct TempoState: Sendable, Equatable {
     var beatPosition: Double = 0
     /// 1 on each beat, falling to 0 over about a tenth of a second.
     var beatPulse: Float = 0
+    /// MIDI clock: is it arriving.
+    var clock = ClockStatus.off
 }
 
 /// Finds the tempo and the beat grid of whatever is playing (owner request, 2026-10-29).
@@ -103,6 +121,11 @@ final class TempoTracker {
 
     /// Advances the beat clock by `dt` (every rendered frame).
     func advance(dt: Float, settings: TempoSettings) {
+        if settings.midiClock {
+            followClock(dt: dt, settings: settings)
+            return
+        }
+        state.clock = .off
         let bpm = settings.manual ? settings.manualBPM : detectedBPM * settings.multiplier
         state.bpm = bpm
         state.confidence = settings.manual ? 1 : confidence
@@ -118,6 +141,38 @@ final class TempoTracker {
             state.beatPosition += error * (abs(error) > 0.25 && confidence > 0.3 ? 0.6 : 0.25)
         }
         if floor(state.beatPosition) > floor(before) {
+            state.beatPulse = 1
+        } else {
+            state.beatPulse *= exp(-dt / Self.pulseDecay)
+        }
+    }
+
+    /// MIDI clock: the tempo is the clock's, and the beat is placed between ticks from the time
+    /// since the last one (at most one tick ahead, so a late tick never makes it jump back).
+    /// Start lands the next tick on a beat. With the clock stopped or gone, the beat carries on
+    /// at the last tempo so synced motion doesn't freeze mid-set.
+    private func followClock(dt: Float, settings: TempoSettings) {
+        let r = settings.clock
+        let before = state.beatPosition
+        let sinceTick = r.lastTick == 0 ? .infinity : FrameClock.seconds(ticks: settings.now &- min(r.lastTick, settings.now))
+        state.confidence = 1
+        if r.bpm <= 0 {
+            state.clock = .waiting
+            state.bpm = 0
+            state.beatPulse *= exp(-dt / Self.pulseDecay)
+            return
+        }
+        state.bpm = Float(r.bpm)
+        if r.running, sinceTick < MIDIClock.gapSeconds {
+            state.clock = .receiving
+            let target = r.beats + min(sinceTick * r.bpm / 60, 1 / Double(MIDIClock.ticksPerBeat))
+            // Ahead of a late tick: hold. Far behind (Start, or a jump): follow at once.
+            state.beatPosition = target < before && before - target < 0.5 ? before : target
+        } else {
+            state.clock = r.running ? .lost : .stopped
+            state.beatPosition += Double(dt) * r.bpm / 60
+        }
+        if floor(state.beatPosition) > floor(before) || state.beatPosition < before - 0.5 {
             state.beatPulse = 1
         } else {
             state.beatPulse *= exp(-dt / Self.pulseDecay)

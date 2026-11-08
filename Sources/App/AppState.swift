@@ -67,7 +67,7 @@ final class AppState: ObservableObject {
             let syphon = SyphonOutput(name: syphonName, device: gpu.device)
             let loop = RenderLoop(renderer: renderer, syphon: syphon, params: registry.snapshotBox,
                                   video: videoPlayer.sourceBox, audioRing: audio.ring,
-                                  routes: modMatrix.box)
+                                  routes: modMatrix.box, midiClock: midi.clock)
             renderLoop = loop
 
             // Stops App Nap and timer throttling while we're live.

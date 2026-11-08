@@ -25,6 +25,20 @@ struct MIDIMessage: Equatable, Sendable {
     }
 }
 
+extension MIDIClock.Event {
+    /// Parses a system real-time UMP word (message type 1): clock, Start, Continue, Stop.
+    static func parse(ump word: UInt32) -> MIDIClock.Event? {
+        guard word >> 28 == 0x1 else { return nil }
+        switch (word >> 16) & 0xFF {
+        case 0xF8: return .tick
+        case 0xFA: return .start
+        case 0xFB: return .continue
+        case 0xFC: return .stop
+        default: return nil
+        }
+    }
+}
+
 /// Listens to every MIDI source (controllers, IAC buses, network sessions), reconnecting
 /// when devices come and go. Messages arrive on CoreMIDI's thread and go to `onMessage`.
 final class MIDIInput: @unchecked Sendable {
@@ -32,10 +46,13 @@ final class MIDIInput: @unchecked Sendable {
     private var port = MIDIPortRef()
     private let onMessage: @Sendable (MIDIMessage) -> Void
     private let onSourcesChanged: @Sendable ([String]) -> Void
+    private let clock: MIDIClock?
     private(set) var started = false
 
-    init(onMessage: @escaping @Sendable (MIDIMessage) -> Void,
+    /// `clock` receives beat clock messages directly on the MIDI thread (they're never queued).
+    init(clock: MIDIClock? = nil, onMessage: @escaping @Sendable (MIDIMessage) -> Void,
          onSourcesChanged: @escaping @Sendable ([String]) -> Void) {
+        self.clock = clock
         self.onMessage = onMessage
         self.onSourcesChanged = onSourcesChanged
     }
@@ -49,11 +66,18 @@ final class MIDIInput: @unchecked Sendable {
         }
         guard status == noErr else { return false }
         let handler = onMessage
+        let clock = clock
         let portStatus = MIDIInputPortCreateWithProtocol(client, "ParticleVJ in" as CFString, ._1_0, &port) { list, _ in
             for packet in list.unsafeSequence() {
+                // Host time of the message (0 = "now"), for the clock's tick spacing.
+                let time = packet.pointee.timeStamp != 0 ? packet.pointee.timeStamp : FrameClock.now()
                 let words = MIDIEventPacket.WordCollection(packet)
                 for word in words {
-                    if let message = MIDIMessage.parse(ump: word) { handler(message) }
+                    if let message = MIDIMessage.parse(ump: word) {
+                        handler(message)
+                    } else if let clock, let event = MIDIClock.Event.parse(ump: word) {
+                        clock.receive(event, at: time)
+                    }
                 }
             }
         }

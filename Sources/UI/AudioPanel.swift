@@ -165,6 +165,7 @@ struct TempoControls: View {
     @State private var taps: [Date] = []
 
     private var manual: Bool { registry.value(.tempoMode) == TempoMode.manual.rawValue }
+    private var clock: Bool { registry.value(.tempoMode) == TempoMode.midiClock.rawValue }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -178,6 +179,8 @@ struct TempoControls: View {
             if manual {
                 ParamControl(param: ParameterRegistry.definition(.tempoManualBPM),
                              value: registry.binding(for: .tempoManualBPM))
+            } else if clock {
+                LiveClockStatus()
             } else {
                 ParamControl(param: ParameterRegistry.definition(.tempoMultiplier),
                              value: registry.binding(for: .tempoMultiplier))
@@ -199,6 +202,30 @@ struct TempoControls: View {
             registry.set([.tempoMode: TempoMode.manual.rawValue, .tempoManualBPM: Float(60 / interval)])
         }
         state.renderLoop?.tapBeat()
+    }
+}
+
+/// Whether MIDI clock is arriving (Mode → MIDI clock).
+private struct LiveClockStatus: View {
+    @EnvironmentObject private var live: LiveStats
+
+    var body: some View {
+        Group {
+            switch live.stats.tempo.clock {
+            case .receiving:
+                Text("Following MIDI clock. Start from the sender puts the next beat on 1.")
+                    .foregroundStyle(.secondary)
+            case .stopped:
+                Text("Clock stopped: carrying on at the last tempo.").foregroundStyle(.orange)
+            case .lost:
+                Text("Clock lost: carrying on at the last tempo until it comes back.").foregroundStyle(.orange)
+            case .waiting, .off:
+                Text("Waiting for MIDI clock. Send it from any MIDI source (an app such as Beat Link Trigger for CDJs, Ableton, a controller, or a network MIDI session).")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.caption)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

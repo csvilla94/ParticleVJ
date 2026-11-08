@@ -100,13 +100,16 @@ final class MIDIController: ObservableObject {
     private let presets: PresetStore
     private let randomizer: LookRandomizer
     private let defaults: UserDefaults
+    /// Beat clock from any MIDI source (Tempo → Mode → MIDI clock).
+    let clock: MIDIClock
     private var input: MIDIInput?
     /// Messages from the MIDI thread, applied together once per main-loop turn (a fast knob
     /// sends hundreds a second; the UI only needs the latest per control).
     private let pending = TryLockBox<(messages: [MIDIMessage], flushScheduled: Bool)>(([], false))
 
     init(registry: ParameterRegistry, presets: PresetStore, randomizer: LookRandomizer,
-         defaults: UserDefaults = .standard) {
+         clock: MIDIClock = MIDIClock(), defaults: UserDefaults = .standard) {
+        self.clock = clock
         self.registry = registry
         self.presets = presets
         self.randomizer = randomizer
@@ -123,7 +126,7 @@ final class MIDIController: ObservableObject {
     /// Starts listening to MIDI (call once at launch).
     func start() {
         let pending = pending
-        let input = MIDIInput(onMessage: { [weak self] message in
+        let input = MIDIInput(clock: clock, onMessage: { [weak self] message in
             // MIDI thread: queue it, and schedule one flush unless one is already waiting.
             let schedule = pending.update { state -> Bool in
                 state.messages.append(message)

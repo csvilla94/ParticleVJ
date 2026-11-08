@@ -20,8 +20,9 @@ struct SourcePanel: View {
                 PanelBox(title: "Source", group: Self.boxTitles) { source }
                 PanelBox(title: "Clips", group: Self.boxTitles) { ClipsPanel() }
                 PanelBox(title: "Audio", group: Self.boxTitles) { AudioPanel() }
+                // Tempo works without audio too (Manual / tap, MIDI clock).
+                PanelBox(title: "Tempo", group: Self.boxTitles) { TempoControls() }
                 if audio.choice != .none {
-                    PanelBox(title: "Tempo", group: Self.boxTitles) { TempoControls() }
                     PanelBox(title: "Bands", group: Self.boxTitles) { BandsPanel() }
                 }
                 PanelBox(title: "Modulation", group: Self.boxTitles) { ModulationPanel() }

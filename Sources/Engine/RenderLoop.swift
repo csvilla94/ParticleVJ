@@ -100,10 +100,13 @@ final class RenderLoop {
     private let routes: TryLockBox<(version: Int, routes: [ModRoute])>
     /// Tap tempo: the FrameClock time of the latest tap, handed over by the main thread.
     private let pendingTap = TryLockBox<UInt64?>(nil)
+    /// Beat clock from MIDI, for Tempo → Mode → MIDI clock.
+    private let midiClock: MIDIClock?
 
     init(renderer: Renderer, syphon: SyphonOutput, params: TryLockBox<ParamSnapshot>,
          video: TryLockBox<(any VideoSource)?>, audioRing: OpaquePointer,
-         routes: TryLockBox<(version: Int, routes: [ModRoute])>) {
+         routes: TryLockBox<(version: Int, routes: [ModRoute])>, midiClock: MIDIClock? = nil) {
+        self.midiClock = midiClock
         self.renderer = renderer
         self.routes = routes
         audioMeter = AudioMeter(ring: audioRing)
@@ -191,6 +194,7 @@ final class RenderLoop {
         var lfoBank = LFOBank()
         var flicker = FlickerGenerator()
         var paletteCycle = PaletteCycle()
+        var lastClockReading = MIDIClock.Reading()
         /// The output texture that holds a drawn frame (Freeze only holds a real frame, never a
         /// fresh texture after a resize).
         var drawnOutput: ObjectIdentifier?
@@ -274,7 +278,14 @@ final class RenderLoop {
                 } else {
                     base = target
                 }
-                audioMeter.update(dt: simDt, settings: BandSettings(base), tempo: TempoSettings(base))
+                var tempoSettings = TempoSettings(base)
+                if tempoSettings.midiClock {
+                    // Keep the last reading if the MIDI thread holds the lock this instant.
+                    if let reading = midiClock?.reading() { lastClockReading = reading }
+                    tempoSettings.clock = lastClockReading
+                    tempoSettings.now = cpuStart
+                }
+                audioMeter.update(dt: simDt, settings: BandSettings(base), tempo: tempoSettings)
                 if let tap = pendingTap.tryExchange(nil), let tap {
                     audioMeter.alignBeat(secondsAgo: Float(FrameClock.seconds(ticks: cpuStart &- min(tap, cpuStart))))
                 }
@@ -512,6 +523,7 @@ final class RenderLoop {
                     s.qualityEvents = governor.events
                     s.paletteCycle = paletteCycle
                     shown = s
+                    s.tempo = audioMeter.tempoState
                     statsLog?.record(s, particles: particleCount, width: output.width, height: output.height,
                                      dropped: dropped)
 

@@ -22,7 +22,7 @@ final class StatsLog {
               + "depth_in_use,audio_rms_db,audio_peak_db,"
               + "low_level,mid_level,high_level,low_db,mid_db,high_db,low_hits_s,mid_hits_s,high_hits_s,"
               + "source_ms,mips_ms,sim_ms,draw_ms,tonemap_ms,preview_ms,bloom_ms,trails_ms,post_ms,"
-              + "person_pass_ms,person_masks_s,person_vision_ms\n")
+              + "person_pass_ms,person_masks_s,person_vision_ms,tempo_bpm,beat_position\n")
     }
 
     /// Render thread: called once per stats window. Never blocks.
@@ -38,13 +38,13 @@ final class StatsLog {
                          s.bands.level.x, s.bands.level.y, s.bands.level.z,
                          s.bands.decibels.x, s.bands.decibels.y, s.bands.decibels.z,
                          s.bandHitsPerSecond.x, s.bandHitsPerSecond.y, s.bandHitsPerSecond.z)
-                  + String(format: ",%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.1f,%.2f\n",
+                  + String(format: ",%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.1f,%.2f,%.2f,%.3f\n",
                            s.gpu.passMs[GPUPass.source.rawValue], s.gpu.passMs[GPUPass.mips.rawValue],
                            s.gpu.passMs[GPUPass.simulate.rawValue], s.gpu.passMs[GPUPass.particles.rawValue],
                            s.gpu.passMs[GPUPass.tonemap.rawValue], s.gpu.passMs[GPUPass.preview.rawValue],
                            s.gpu.passMs[GPUPass.bloom.rawValue], s.gpu.passMs[GPUPass.trails.rawValue],
                            s.gpu.passMs[GPUPass.post.rawValue], s.gpu.passMs[GPUPass.person.rawValue],
-                           s.personMapsPerSecond, s.personLatencyMs))
+                           s.personMapsPerSecond, s.personLatencyMs, s.tempo.bpm, s.tempo.beatPosition))
         }
     }
 
