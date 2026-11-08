@@ -159,6 +159,7 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case morphSync = "morph.sync"
     case morphDivision = "morph.division"
     case governorEnabled = "governor.enabled"
+    case showFreeze = "show.freeze"
     case layersMidSize = "layers.mid.size"
     case layersMidLight = "layers.mid.light"
     case layersMidMotion = "layers.mid.motion"
@@ -509,6 +510,9 @@ extension Parameter {
         // Auto quality (M4.4): when frames drop, lower Count, then Size, then trails resolution;
         // try raising them back after a calm stretch. A rig setting.
         Parameter(.governorEnabled, name: "Auto quality", range: 0...1, default: 1, modulatable: false, kind: .toggle),
+        // Panic key (owner request, 2026-11-08): hold the output on its current frame. A show
+        // control, not part of a look (never saved in presets).
+        Parameter(.showFreeze, name: "Freeze", range: 0...1, default: 0, modulatable: false, kind: .toggle),
         // Preset morph (M4.1): loading a preset glides there over Morph time (0 = instant), or over
         // a number of beats when synced to the tempo. Not part of a preset.
         Parameter(.morphTime, name: "Morph time", range: 0...30, default: 0, unit: .seconds, modulatable: false),

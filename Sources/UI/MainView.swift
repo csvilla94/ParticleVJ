@@ -29,6 +29,7 @@ struct MainView: View {
                     }
                 }
                 .background(Color.black)
+                .overlay(alignment: .top) { ShowStateBanner() }
                 .dropDestination(for: URL.self) { urls, _ in
                     guard let url = urls.first(where: \.isFileURL) else { return false }
                     Task { await player.open(url) }
@@ -49,4 +50,32 @@ struct MainView: View {
 private struct LiveStatusBar: View {
     @EnvironmentObject private var live: LiveStats
     var body: some View { StatusBar(stats: live.stats) }
+}
+
+/// Panic states shown over the preview, so a frozen or blacked-out output is never a surprise.
+private struct ShowStateBanner: View {
+    @EnvironmentObject private var registry: ParameterRegistry
+    @EnvironmentObject private var presets: PresetStore
+
+    var body: some View {
+        let frozen = registry.value(.showFreeze) >= 0.5
+        let black = registry.value(.flickerBlackout) >= 0.5
+        if frozen || black {
+            HStack(spacing: 8) {
+                if black { tag("BLACKOUT", "⌘B", .red) }
+                if frozen { tag("FROZEN", "⌘F", .blue) }
+                if presets.safe != nil {
+                    Text("⌘0 safe preset").font(.caption).foregroundStyle(.white.opacity(0.8))
+                }
+            }
+            .padding(.top, 8)
+        }
+    }
+
+    private func tag(_ label: String, _ key: String, _ color: Color) -> some View {
+        Text("\(label)  \(key)")
+            .font(.caption.weight(.bold)).foregroundStyle(.white)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(Capsule().fill(color.opacity(0.85)))
+    }
 }

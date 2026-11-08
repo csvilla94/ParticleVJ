@@ -175,6 +175,9 @@ final class RenderLoop {
         var lfoBank = LFOBank()
         var flicker = FlickerGenerator()
         var paletteCycle = PaletteCycle()
+        /// The output texture that holds a drawn frame (Freeze only holds a real frame, never a
+        /// fresh texture after a resize).
+        var drawnOutput: ObjectIdentifier?
 
         // One-second stats window, measured on this thread.
         var windowStart = FrameClock.now()
@@ -369,9 +372,15 @@ final class RenderLoop {
                 paletteCycle.apply(to: &particleSettings)
                 if mode == .particles { governor.current.apply(to: &particleSettings) }
 
-                let result = renderer.encodeFrame(into: cmd, slot: slot, uniforms: u, video: videoFrame?.texture,
-                                                  mode: mode, particleSettings: particleSettings,
-                                                  dt: simDt, perf: perf, depthRequest: depthRequest)
+                // Freeze (panic key): nothing is drawn, so the output texture keeps the last frame
+                // and goes on being published. Clips keep playing underneath.
+                let frozen = snapshot.bool(.showFreeze) && drawnOutput == ObjectIdentifier(output)
+                if !frozen { drawnOutput = ObjectIdentifier(output) }
+                let result = frozen
+                    ? Renderer.FrameResult(passes: [], particleCount: particleCount)
+                    : renderer.encodeFrame(into: cmd, slot: slot, uniforms: u, video: videoFrame?.texture,
+                                           mode: mode, particleSettings: particleSettings,
+                                           dt: simDt, perf: perf, depthRequest: depthRequest)
                 depthInUse = result.usedAIDepth
                 particleCount = result.particleCount
                 syphon.publish(output, on: cmd)

@@ -33,6 +33,16 @@ struct ParticleVJApp: App {
                     registry.set(.flickerBlackout, registry.value(.flickerBlackout) >= 0.5 ? 0 : 1)
                 }
                 .keyboardShortcut("b")
+                // Panic key: hold the current frame (Resolume keeps getting it) and release.
+                Button("Freeze Frame") {
+                    let registry = delegate.state.registry
+                    registry.set(.showFreeze, registry.value(.showFreeze) >= 0.5 ? 0 : 1)
+                }
+                .keyboardShortcut("f")
+                Divider()
+                // Panic key: Blackout and Freeze off, and the safe preset at once.
+                Button("Go to Safe Preset") { delegate.state.presets.goSafe() }
+                    .keyboardShortcut("0")
             }
             CommandMenu("Presets") {
                 Button("Update Current Preset") {

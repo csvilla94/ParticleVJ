@@ -54,7 +54,7 @@ struct MIDIPanel: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Menu {
-                    ForEach([MIDITarget.randomize, .undoRandomize, .nextPreset, .previousPreset], id: \.self) { target in
+                    ForEach([MIDITarget.randomize, .undoRandomize, .nextPreset, .previousPreset, .safePreset], id: \.self) { target in
                         Button(target.label) { midi.startLearning(target) }
                     }
                 } label: {

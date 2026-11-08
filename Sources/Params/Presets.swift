@@ -20,8 +20,11 @@ struct Preset: Codable, Equatable {
         switch id {
         case .outputTargetFPS, .outputResolution, .outputCustomWidth, .outputCustomHeight, .outputAlpha:
             return false
+        // A show control like Freeze: a preset saved mid-blackout must not load black.
+        case .flickerBlackout:
+            return false
         default:
-            return !["test", "morph", "governor"].contains(id.group)
+            return !["test", "morph", "governor", "show"].contains(id.group)
         }
     }
 
@@ -42,6 +45,8 @@ final class PresetStore: ObservableObject {
     /// The last preset saved or loaded (nil: none yet, or it was deleted).
     @Published private(set) var current: String?
     @Published private(set) var lastError: String?
+    /// The preset the panic key jumps to (owner's choice; remembered between launches).
+    @Published private(set) var safe: String?
 
     let directory: URL
     private let registry: ParameterRegistry
@@ -57,6 +62,7 @@ final class PresetStore: ObservableObject {
     nonisolated static let defaultDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("ParticleVJ/Presets", isDirectory: true)
     static let currentKey = "presets.current"
+    static let safeKey = "presets.safe"
 
     init(registry: ParameterRegistry, modMatrix: ModMatrix, directory: URL = PresetStore.defaultDirectory,
          defaults: UserDefaults = .standard) {
@@ -72,6 +78,20 @@ final class PresetStore: ObservableObject {
             current = name
             currentPreset = try? read(name)
         }
+        if let name = defaults.string(forKey: Self.safeKey), names.contains(name) { safe = name }
+    }
+
+    /// Makes `name` the safe preset (nil clears it).
+    func setSafe(_ name: String?) {
+        safe = name
+        defaults.set(name, forKey: Self.safeKey)
+    }
+
+    /// Panic key: lights back on, unfrozen, and the safe preset at once (no morph). With no
+    /// safe preset it only clears Blackout and Freeze.
+    func goSafe() {
+        registry.set([.showFreeze: 0, .flickerBlackout: 0])
+        if let safe, names.contains(safe) { load(safe, morph: false) }
     }
 
     /// Re-reads the folder (presets may be copied in from another machine).
@@ -149,6 +169,7 @@ final class PresetStore: ObservableObject {
         do {
             try FileManager.default.trashItem(at: url(name), resultingItemURL: nil)
             lastError = nil
+            if safe == name { setSafe(nil) }
         } catch {
             lastError = "Couldn't delete “\(name)”: \(error.localizedDescription)"
         }
@@ -167,6 +188,7 @@ final class PresetStore: ObservableObject {
             try FileManager.default.removeItem(at: url(name))
             let wasCurrent = current == name
             refresh()
+            if safe == name { setSafe(newName) }
             if wasCurrent { setCurrent(newName, preset: currentPreset.map { var p = $0; p.name = newName; return p }) }
         } catch {
             lastError = "Couldn't rename “\(name)”: \(error.localizedDescription)"

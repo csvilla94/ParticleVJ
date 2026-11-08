@@ -63,8 +63,14 @@ struct PresetPanel: View {
                     ForEach(presets.names, id: \.self) { name in
                         // Shift-click loads at once, skipping the morph.
                         Button { presets.load(name, morph: !NSEvent.modifierFlags.contains(.shift)) } label: {
-                            Text(name).lineLimit(1).truncationMode(.middle)
-                                .frame(maxWidth: .infinity)
+                            HStack(spacing: 4) {
+                                if name == presets.safe {
+                                    Image(systemName: "lifepreserver").foregroundStyle(.green)
+                                        .help("Safe preset: ⌘0 (Show → Go to Safe Preset) jumps here")
+                                }
+                                Text(name).lineLimit(1).truncationMode(.middle)
+                            }
+                            .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
                         .tint(name == presets.current ? .accentColor : nil)
@@ -73,6 +79,11 @@ struct PresetPanel: View {
                             Button("Update with current controls") { presets.save(as: name) }
                             Button("Rename…") { renameText = name; renaming = name }
                             MIDILearnMenu(target: .preset(name))
+                            if name == presets.safe {
+                                Button("Stop Using as Safe Preset") { presets.setSafe(nil) }
+                            } else {
+                                Button("Use as Safe Preset (⌘0)") { presets.setSafe(name) }
+                            }
                             Divider()
                             Button("Delete…", role: .destructive) { confirmDelete = name }
                         }

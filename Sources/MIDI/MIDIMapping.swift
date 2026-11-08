@@ -38,6 +38,7 @@ enum MIDITarget: Codable, Hashable, Sendable {
     case previousPreset
     case randomize
     case undoRandomize
+    case safePreset
 
     var label: String {
         switch self {
@@ -47,6 +48,7 @@ enum MIDITarget: Codable, Hashable, Sendable {
         case .previousPreset: return "Previous preset"
         case .randomize: return "Randomize look"
         case .undoRandomize: return "Undo randomize"
+        case .safePreset: return "Panic: safe preset"
         }
     }
 
@@ -190,6 +192,7 @@ final class MIDIController: ObservableObject {
         case .previousPreset: presets.step(-1)
         case .randomize: randomizer.randomize()
         case .undoRandomize: randomizer.undo()
+        case .safePreset: presets.goSafe()
         }
     }
 

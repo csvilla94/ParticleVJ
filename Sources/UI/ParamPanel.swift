@@ -26,6 +26,7 @@ struct ParamPanel: View {
         ("film", "Film"),
         ("atmos", "Atmosphere"),
         ("governor", "Quality"),
+        ("show", "Show"),
         ("output", "Output"),
         ("test", "Test signal"),
     ]
@@ -38,6 +39,8 @@ struct ParamPanel: View {
     /// The boxes in this panel, in order. Every parameter of the groups above appears in
     /// exactly one (ParamPanelLayoutTests checks it).
     static let sections: [(title: String, ids: [ParamID])] = [
+        // Panic controls first, where they're quickest to reach (⌘B, ⌘F, ⌘0).
+        ("Show", [.flickerBlackout, .showFreeze]),
         ("Particles", [.particleCount, .particleSize, .particleShape, .particleCubeSpin, .particleOpacity,
                        .particleExposure, .particleFill]),
         ("Image", [.particleBrightness, .particleContrast, .particleSaturation, .particleSampling, .particleThreshold,
@@ -55,8 +58,7 @@ struct ParamPanel: View {
         ("Camera", [.cameraTurntable, .cameraYaw, .cameraPitch, .cameraRoll, .cameraDistance, .cameraFOV, .cameraPanX, .cameraPanY]),
         ("Orbit", [.cameraLFODepth, .cameraLFORate, .cameraLFOSync, .cameraLFODivision, .cameraLFOShape, .cameraLFOPhase]),
         ("Color", [.colorPalette, .colorMapping, .colorPreservation, .colorCycle, .colorCycleMinutes, .colorCycleFade]),
-        ("Flicker", [.flickerEnabled, .flickerStyle, .flickerAmount, .flickerSpeed, .flickerShadows, .flickerWarmth,
-                     .flickerBlackout]),
+        ("Flicker", [.flickerEnabled, .flickerStyle, .flickerAmount, .flickerSpeed, .flickerShadows, .flickerWarmth]),
         ("Trails", [.trailsAmount, .trailsDecay, .trailsBlur, .trailsMode, .trailsHalfRes]),
         ("Bloom", [.bloomAmount, .bloomThreshold, .bloomRadius]),
         ("Tilt-shift", [.tiltBlur, .tiltPosition, .tiltWidth]),
@@ -87,6 +89,9 @@ struct ParamPanel: View {
                             Text("Cubes cost about twice as much to draw as round or square particles (1M at 4K ≈ 8.5 ms). Around 250k at Size 5, or 60k at Size 14, keeps plenty of headroom and shows the cubes better.")
                                 .font(.caption).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if section.title == "Show" {
+                            SafePresetStatus()
                         }
                         if section.title == "Quality" {
                             QualityStatus()
@@ -240,6 +245,23 @@ private struct PaletteTile: View {
 }
 
 /// Auto quality (M4.4): what's lowered now and the recent changes (live stats only).
+/// The panic key's target, and how to set it.
+private struct SafePresetStatus: View {
+    @EnvironmentObject private var presets: PresetStore
+
+    var body: some View {
+        HStack {
+            Button("Go to Safe Preset") { presets.goSafe() }
+                .help("⌘0: Blackout and Freeze off, and the safe preset at once")
+            Spacer()
+        }
+        Text(presets.safe.map { "Safe preset: \($0). ⌘0 turns Blackout and Freeze off and loads it at once." }
+             ?? "No safe preset yet: right-click a preset → Use as Safe Preset. ⌘0 still turns Blackout and Freeze off.")
+            .font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// Palette cycle: what's showing now and when the next one starts.
 private struct PaletteCycleStatus: View {
     @EnvironmentObject private var live: LiveStats
