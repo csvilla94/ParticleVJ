@@ -206,6 +206,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.particlevj.ParticleVJ
+        # Debug builds (tests) get their own identity so they never take over the installed
+        # app's macOS permissions (screen recording, system audio).
+        PRODUCT_BUNDLE_IDENTIFIER[config=Debug]: com.particlevj.ParticleVJ.debug
         PRODUCT_NAME: ParticleVJ
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Sources/App/Info.plist
