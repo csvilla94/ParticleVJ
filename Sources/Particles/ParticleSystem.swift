@@ -35,6 +35,8 @@ struct ParticleSettings {
     var flickerWarmth: Float = 0
     var saturation: Float
     var edgeColor: EdgeColor
+    /// Edge color → Custom, in linear RGB.
+    var edgeCustom: SIMD3<Float>
     var bloomAmount: Float
     var bloomThreshold: Float
     var bloomRadius: Float
@@ -118,7 +120,9 @@ struct ParticleSettings {
                                 panX: snapshot[.cameraPanX], panY: snapshot[.cameraPanY],
                                 rollDegrees: snapshot[.cameraRoll])
         saturation = snapshot[.particleSaturation]
-        edgeColor = EdgeColor(rawValue: snapshot[.particleEdgeColor]) ?? .image
+        edgeColor = EdgeColor(rawValue: snapshot[.particleEdgeColor].rounded()) ?? .image
+        edgeCustom = EdgeColor.custom(hue: snapshot[.particleEdgeHue], saturation: snapshot[.particleEdgeSaturation],
+                                      brightness: snapshot[.particleEdgeBrightness])
         bloomAmount = snapshot[.bloomAmount]
         bloomThreshold = snapshot[.bloomThreshold]
         bloomRadius = snapshot[.bloomRadius]
@@ -387,7 +391,13 @@ final class ParticleSystem {
         u.cubeSpin = settings.cubeSpin
         // Sprite size is pointSize at the fit distance and scales with 1 / view depth.
         u.fitDistance = settings.camera.fitDistance
-        u.edgeTint = settings.edgeColor.tint
+        u.edgeTint = settings.edgeColor == .custom ? SIMD4(settings.edgeCustom, 1) : settings.edgeColor.tint
+        if let stops = settings.edgeColor.gradient {
+            u.edgePalette = (SIMD4(stops[0], 1), SIMD4(stops[1], 1), SIMD4(stops[2], 1))
+            u.edgePaletteOn = 1
+        } else {
+            u.edgePaletteOn = 0
+        }
         u.saturation = settings.saturation
         u.bloomAmount = settings.bloomAmount
         u.grain = settings.grain

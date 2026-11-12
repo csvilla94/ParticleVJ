@@ -49,6 +49,9 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case cameraRoll = "camera.roll"
     case particleSaturation = "particles.saturation"
     case particleEdgeColor = "particles.edgeColor"
+    case particleEdgeHue = "particles.edgeHue"
+    case particleEdgeSaturation = "particles.edgeSaturation"
+    case particleEdgeBrightness = "particles.edgeBrightness"
     case bloomAmount = "bloom.amount"
     case bloomThreshold = "bloom.threshold"
     case bloomRadius = "bloom.radius"
@@ -357,9 +360,14 @@ extension Parameter {
         Parameter(.particleEdge, name: "Edges", range: 0...1, default: 0, modulatable: true),
         Parameter(.particleEdgeStrength, name: "Edge strength", range: 0.5...12, default: 4, modulatable: true),
         // Outline color: the image's own, or a fixed glow (Ember: reference 4's burning edges).
-        Parameter(.particleEdgeColor, name: "Edge color", range: 0...3, default: EdgeColor.image.rawValue,
-                  modulatable: false,
+        // Custom picks one color; the edge palettes (owner request, 2026-11-12: "subtle, not too
+        // colorful, primarily darker") run dark → light with the brightness along the outline.
+        Parameter(.particleEdgeColor, name: "Edge color", range: 0...Float(EdgeColor.allCases.count - 1),
+                  default: EdgeColor.image.rawValue, modulatable: false,
                   kind: .choice(EdgeColor.allCases.map { ParamChoice(value: $0.rawValue, label: $0.label) })),
+        Parameter(.particleEdgeHue, name: "Edge hue", range: 0...360, default: 20, unit: .degrees, modulatable: true),
+        Parameter(.particleEdgeSaturation, name: "Edge saturation", range: 0...1, default: 0.45, modulatable: true),
+        Parameter(.particleEdgeBrightness, name: "Edge brightness", range: 0...1, default: 0.45, modulatable: true),
         Parameter(.particleBrightness, name: "Brightness", range: -1...1, default: 0,
                   modulatable: true),
         Parameter(.particleContrast, name: "Contrast", range: 0...3, default: 1,
@@ -647,7 +655,8 @@ enum BeatDivision {
 
 /// Values of `particles.edgeColor`.
 enum EdgeColor: Float, CaseIterable {
-    case image = 0, white = 1, ember = 2, blood = 3
+    case image = 0, white = 1, ember = 2, blood = 3, custom = 4
+    case slate = 5, ink = 6, bruise = 7, moss = 8, rust = 9, bone = 10, oxblood = 11
 
     var label: String {
         switch self {
@@ -655,7 +664,53 @@ enum EdgeColor: Float, CaseIterable {
         case .white: return "White"
         case .ember: return "Ember"
         case .blood: return "Blood"
+        case .custom: return "Custom"
+        case .slate: return "Slate"
+        case .ink: return "Ink"
+        case .bruise: return "Bruise"
+        case .moss: return "Moss"
+        case .rust: return "Rust"
+        case .bone: return "Bone"
+        case .oxblood: return "Oxblood"
         }
+    }
+
+    /// Edge palettes: three linear-RGB stops, dark → light, picked by the brightness along the
+    /// outline. Low saturation and kept dark so they sit under the picture, never over it.
+    var gradient: [SIMD3<Float>]? {
+        switch self {
+        case .slate: return [SIMD3(0.025, 0.03, 0.04), SIMD3(0.10, 0.13, 0.16), SIMD3(0.30, 0.35, 0.40)]
+        case .ink: return [SIMD3(0.01, 0.015, 0.04), SIMD3(0.035, 0.07, 0.16), SIMD3(0.17, 0.24, 0.38)]
+        case .bruise: return [SIMD3(0.03, 0.015, 0.04), SIMD3(0.12, 0.06, 0.14), SIMD3(0.31, 0.21, 0.34)]
+        case .moss: return [SIMD3(0.015, 0.03, 0.015), SIMD3(0.07, 0.11, 0.06), SIMD3(0.24, 0.30, 0.19)]
+        case .rust: return [SIMD3(0.04, 0.016, 0.009), SIMD3(0.14, 0.065, 0.032), SIMD3(0.34, 0.20, 0.12)]
+        case .bone: return [SIMD3(0.035, 0.03, 0.025), SIMD3(0.14, 0.12, 0.095), SIMD3(0.37, 0.33, 0.28)]
+        case .oxblood: return [SIMD3(0.035, 0.004, 0.008), SIMD3(0.12, 0.018, 0.025), SIMD3(0.28, 0.08, 0.08)]
+        default: return nil
+        }
+    }
+
+    /// A Custom color from hue (degrees), saturation and brightness (sRGB, as a color picker
+    /// shows them), in linear RGB.
+    static func custom(hue: Float, saturation: Float, brightness: Float) -> SIMD3<Float> {
+        let h = (hue.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) / 60
+        let c = brightness * saturation
+        let x = c * (1 - abs(h.truncatingRemainder(dividingBy: 2) - 1))
+        let rgb: SIMD3<Float>
+        switch Int(h) {
+        case 0: rgb = SIMD3(c, x, 0)
+        case 1: rgb = SIMD3(x, c, 0)
+        case 2: rgb = SIMD3(0, c, x)
+        case 3: rgb = SIMD3(0, x, c)
+        case 4: rgb = SIMD3(x, 0, c)
+        default: rgb = SIMD3(c, 0, x)
+        }
+        let srgb = rgb + (brightness - c)
+        return SIMD3(Self.linear(srgb.x), Self.linear(srgb.y), Self.linear(srgb.z))
+    }
+
+    static func linear(_ c: Float) -> Float {
+        c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
     }
 
     /// Linear RGB (above 1 glows, so bloom picks the outlines up); a = 0 keeps the image's color.
@@ -665,6 +720,8 @@ enum EdgeColor: Float, CaseIterable {
         case .white: return SIMD4(1.4, 1.4, 1.45, 1)
         case .ember: return SIMD4(1.8, 0.55, 0.12, 1)
         case .blood: return SIMD4(1.2, 0.05, 0.03, 1)
+        // Custom and the palettes get their colors from ParticleSettings.
+        default: return SIMD4(1, 1, 1, 1)
         }
     }
 }

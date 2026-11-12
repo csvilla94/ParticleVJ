@@ -7,6 +7,8 @@ struct ParamPanel: View {
     @EnvironmentObject private var modMatrix: ModMatrix
     @EnvironmentObject private var randomizer: LookRandomizer
     @EnvironmentObject private var midi: MIDIController
+    /// Search (owner request, 2026-11-12): filters the panel to the matching controls.
+    @State private var query = ""
 
     /// Sections shown here; `video.*` parameters live in the source panel.
     static let groups: [(id: String, title: String)] = [
@@ -45,7 +47,8 @@ struct ParamPanel: View {
         ("Particles", [.particleCount, .particleSize, .particleShape, .particleCubeSpin, .particleOpacity,
                        .particleExposure, .particleFill]),
         ("Image", [.particleBrightness, .particleContrast, .particleSaturation, .particleSampling, .particleThreshold,
-                   .particleSoftness, .particleEdge, .particleEdgeStrength, .particleEdgeColor]),
+                   .particleSoftness, .particleEdge, .particleEdgeStrength, .particleEdgeColor,
+                   .particleEdgeHue, .particleEdgeSaturation, .particleEdgeBrightness]),
         ("Motion", [.particleFidelity, .particleDisplacement]),
         ("Living cloud", [.cloudEnabled, .cloudLife, .cloudVariance, .cloudFade, .cloudTurbulence,
                           .cloudTurbulenceSize, .cloudTurbulenceSpeed]),
@@ -77,7 +80,64 @@ struct ParamPanel: View {
     /// Every box in this panel, for ⌘-click collapse / expand all.
     static let boxTitles = ["Presets"] + sections.map(\.title)
 
+    /// Boxes and the controls in them that match `query`: a box whose title matches shows all
+    /// its controls, otherwise only the controls whose name (or menu choices) match.
+    static func matches(_ query: String) -> [(title: String, ids: [ParamID])] {
+        let words = query.lowercased().split(separator: " ").map(String.init)
+        guard !words.isEmpty else { return sections }
+        func hit(_ text: String) -> Bool { words.allSatisfy { text.lowercased().contains($0) } }
+        return sections.compactMap { section in
+            if hit(section.title) { return section }
+            let ids = section.ids.filter { id in
+                let p = ParameterRegistry.definition(id)
+                if hit(p.name) || hit(section.title + " " + p.name) { return true }
+                if case .choice(let options) = p.kind { return options.contains { hit($0.label) } }
+                return false
+            }
+            return ids.isEmpty ? nil : (section.title, ids)
+        }
+    }
+
     var body: some View {
+        VStack(spacing: 0) {
+            SearchField(text: $query)
+                .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 2)
+            if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                panel
+            } else {
+                results
+            }
+        }
+    }
+
+    /// The matching controls, each box open whatever its collapsed state.
+    private var results: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                let found = Self.matches(query)
+                if found.isEmpty {
+                    Text("No controls match “\(query)”.").font(.callout).foregroundStyle(.secondary)
+                }
+                ForEach(found, id: \.title) { section in
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(section.title).font(.headline)
+                        ForEach(section.ids.filter(isVisible), id: \.self) { id in
+                            row(ParameterRegistry.definition(id))
+                        }
+                        if section.ids.contains(.particleEdgeColor) { EdgeColorExtras() }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.2)))
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var panel: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 PanelBox(title: "Presets", group: Self.boxTitles) { PresetPanel(showsTitle: false) }
@@ -92,6 +152,7 @@ struct ParamPanel: View {
                                 .font(.caption).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        if section.title == "Image" { EdgeColorExtras() }
                         if section.title == "Person cut-out", registry.value(.personMode) != Float(PersonModeOff.rawValue) {
                             PersonStatus()
                         }
@@ -173,6 +234,8 @@ struct ParamPanel: View {
         switch id {
         case .outputCustomWidth, .outputCustomHeight:
             return registry.value(.outputResolution) == OutputResolution.custom.rawValue
+        case .particleEdgeHue, .particleEdgeSaturation, .particleEdgeBrightness:
+            return registry.value(.particleEdgeColor).rounded() == EdgeColor.custom.rawValue
         default: return true
         }
     }
@@ -186,7 +249,8 @@ struct ParamPanel: View {
         case .depthSmoothing:
             return registry.value(.depthSource) == Float(DepthSourceAI.rawValue) || registry.value(.layersEnabled) >= 0.5
         case _ where id.group == "layers" && id != .layersEnabled: return registry.value(.layersEnabled) >= 0.5
-        case .particleEdgeStrength, .particleEdgeColor: return registry.value(.particleEdge) > 0
+        case .particleEdgeStrength, .particleEdgeColor, .particleEdgeHue, .particleEdgeSaturation, .particleEdgeBrightness:
+            return registry.value(.particleEdge) > 0
         case .bloomThreshold, .bloomRadius: return registry.value(.bloomAmount) > 0
         case .trailsDecay, .trailsBlur, .trailsMode, .trailsHalfRes: return registry.value(.trailsAmount) > 0
         case .tiltPosition, .tiltWidth: return registry.value(.tiltBlur) > 0
@@ -583,5 +647,62 @@ struct PanelBox<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.2)))
+    }
+}
+
+/// The right panel's search box: Esc or the clear button empties it.
+private struct SearchField: View {
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search controls", text: $text)
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .onExitCommand { text = ""; focused = false }
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Color.secondary.opacity(0.12)))
+    }
+}
+
+/// Under Edge color: a color picker for Custom (it sets Edge hue / saturation / brightness),
+/// or the chosen edge palette's dark → light ramp.
+private struct EdgeColorExtras: View {
+    @EnvironmentObject private var registry: ParameterRegistry
+
+    private var choice: EdgeColor { EdgeColor(rawValue: registry.value(.particleEdgeColor).rounded()) ?? .image }
+
+    var body: some View {
+        Group {
+            if choice == .custom {
+                ColorPicker("Pick edge color", selection: Binding(get: {
+                    Color(hue: Double(registry.value(.particleEdgeHue)) / 360,
+                          saturation: Double(registry.value(.particleEdgeSaturation)),
+                          brightness: Double(registry.value(.particleEdgeBrightness)))
+                }, set: { color in
+                    guard let c = NSColor(color).usingColorSpace(.sRGB) else { return }
+                    var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+                    c.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+                    registry.set([.particleEdgeHue: Float(h * 360), .particleEdgeSaturation: Float(s),
+                                  .particleEdgeBrightness: Float(b)])
+                }), supportsOpacity: false)
+            } else if let stops = choice.gradient {
+                LinearGradient(colors: stops.map { Color(.sRGBLinear, red: Double($0.x), green: Double($0.y), blue: Double($0.z)) },
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(height: 10)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                    .help("Darker edges take the left of the ramp, brighter ones the right")
+            }
+        }
+        .disabled(registry.value(.particleEdge) <= 0)
     }
 }

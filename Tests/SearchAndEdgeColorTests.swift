@@ -1,0 +1,48 @@
+import XCTest
+@testable import ParticleVJ
+
+/// Right-panel search and edge colors (owner requests, 2026-11-12).
+final class SearchAndEdgeColorTests: XCTestCase {
+    func testSearchFindsControlsByNameAndBoxByTitle() {
+        let edge = ParamPanel.matches("edge")
+        XCTAssertEqual(edge.map(\.title), ["Image"])
+        XCTAssertEqual(Set(edge[0].ids), [.particleEdge, .particleEdgeStrength, .particleEdgeColor,
+                                          .particleEdgeHue, .particleEdgeSaturation, .particleEdgeBrightness])
+        // A box title brings the whole box.
+        XCTAssertEqual(ParamPanel.matches("bloom").first?.ids, [.bloomAmount, .bloomThreshold, .bloomRadius])
+        // Case-insensitive, every word must match, menu choices count.
+        XCTAssertTrue(ParamPanel.matches("EDGE color").contains { $0.ids.contains(.particleEdgeColor) })
+        XCTAssertTrue(ParamPanel.matches("oxblood").contains { $0.ids == [.particleEdgeColor] })
+        XCTAssertTrue(ParamPanel.matches("zzzz").isEmpty)
+        XCTAssertEqual(ParamPanel.matches("  ").count, ParamPanel.sections.count)
+    }
+
+    func testCustomColorIsLinearRGBFromHueSaturationBrightness() {
+        let red = EdgeColor.custom(hue: 0, saturation: 1, brightness: 1)
+        XCTAssertEqual(red.x, 1, accuracy: 1e-5); XCTAssertEqual(red.y, 0, accuracy: 1e-5)
+        let grey = EdgeColor.custom(hue: 200, saturation: 0, brightness: 0.5)
+        XCTAssertEqual(grey.x, 0.214, accuracy: 0.001)   // sRGB 0.5 in linear light
+        XCTAssertEqual(grey.x, grey.z, accuracy: 1e-6)
+        let s = ParticleSettings(ParamSnapshot.defaults(overriding: [.particleEdgeColor: EdgeColor.custom.rawValue,
+                                                                     .particleEdgeHue: 120, .particleEdgeSaturation: 1,
+                                                                     .particleEdgeBrightness: 1]))
+        XCTAssertEqual(s.edgeColor, .custom)
+        XCTAssertEqual(s.edgeCustom.y, 1, accuracy: 1e-5)
+    }
+
+    /// The edge palettes stay dark and muted: dark → light, the lightest stop under half
+    /// brightness in linear light, and little spread between channels.
+    func testEdgePalettesAreDarkAndSubtle() {
+        let palettes = EdgeColor.allCases.filter { $0.gradient != nil }
+        XCTAssertEqual(palettes.count, 7)
+        for p in palettes {
+            let stops = p.gradient!
+            XCTAssertEqual(stops.count, 3, p.label)
+            let luma = stops.map { 0.2126 * $0.x + 0.7152 * $0.y + 0.0722 * $0.z }
+            XCTAssertTrue(luma[0] < luma[1] && luma[1] < luma[2], "\(p.label) runs dark → light")
+            XCTAssertLessThan(stops[2].max(), 0.45, p.label)
+            XCTAssertLessThan(stops[2].max() - stops[2].min(), 0.25, "\(p.label) stays muted")
+        }
+        XCTAssertNil(EdgeColor.image.gradient)
+    }
+}

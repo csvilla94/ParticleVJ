@@ -161,6 +161,13 @@ typedef struct {
     PVUInt personMode;         // PersonMode; PersonModeOff until a mask is bound
     float personAmount;        // 0..1 how fully the cut applies
     float _pad6;
+    // Edge palette (owner request, 2026-11-12): dark → light stops picked by the brightness
+    // along the outline, used instead of edgeTint.rgb when edgePaletteOn is 1.
+    vector_float4 edgePalette[3];
+    PVUInt edgePaletteOn;
+    float _pad7;
+    float _pad8;
+    float _pad9;
 } ParticleUniforms;
 
 

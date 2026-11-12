@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WebKit
 
 @main
 struct ParticleVJApp: App {
@@ -109,15 +110,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var keyMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Space = play/pause, except while typing in a text field (e.g. the Syphon name).
+        // Space = play/pause, except while typing in a text field (e.g. the Syphon name) and in
+        // web pages (the YouTube window: Space is YouTube's own play/pause there).
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self,
                   event.keyCode == 49,   // space
                   event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
-                  !(event.window?.firstResponder is NSText) else { return event }
+                  !(event.window?.firstResponder is NSText),
+                  !Self.isInWebView(event.window?.firstResponder) else { return event }
             self.state.videoPlayer.togglePlay()
             return nil
         }
+    }
+
+    /// The key focus is inside a web view (WebKit's own view or one of its subviews).
+    private static func isInWebView(_ responder: NSResponder?) -> Bool {
+        var view = responder as? NSView
+        while let v = view {
+            if v is WKWebView { return true }
+            view = v.superview
+        }
+        return false
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
