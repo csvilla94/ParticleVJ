@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import Foundation
 import Metal
+import SwiftUI
 
 /// Owns the engine for the lifetime of the process. Rendering does not depend on
 /// any window existing.
@@ -21,6 +22,15 @@ final class AppState: ObservableObject {
     let midi: MIDIController
     let clips = ClipLibrary()
     let windowCapture = WindowCapture()
+    /// The YouTube window's page and video tracking, made the first time it's opened (so
+    /// YouTube isn't loaded in the background unless it's used).
+    private var youtubeController: YouTubeController?
+    var youtube: YouTubeController {
+        if let youtubeController { return youtubeController }
+        let made = YouTubeController(capture: windowCapture, player: videoPlayer)
+        youtubeController = made
+        return made
+    }
     /// The render loop's stats, refreshed ~30× a second. Its own object, so only the views
     /// that show live values re-render that often (the whole window did, making sliders lag).
     let live = LiveStats()
@@ -51,7 +61,10 @@ final class AppState: ObservableObject {
         presets.tempoBPM = { [live] in Double(live.stats.tempo.bpm) }
         randomizer = LookRandomizer(registry: registry)
         midi = MIDIController(registry: registry, presets: presets, randomizer: randomizer)
-        videoPlayer.onLeaveLive = { [windowCapture] in Task { await windowCapture.stop() } }
+        videoPlayer.onLeaveLive = { [weak self, windowCapture] in
+            self?.youtubeController?.sourceLeft()
+            Task { await windowCapture.stop() }
+        }
         Self.applyLaunchSettings(to: registry)
         do {
             let gpu = try GPUContext()
@@ -77,6 +90,7 @@ final class AppState: ObservableObject {
             loop.start()
             midi.start()
             startLaunchWindowCapture()
+            startLaunchYouTube()
         } catch {
             startupError = String(describing: error)
         }
@@ -114,6 +128,24 @@ final class AppState: ObservableObject {
             overrides[id] = value
         }
         return overrides
+    }
+
+    /// `--youtube <link>` (scripted tests): the YouTube window on that page, as the source.
+    private var launchYouTubeWindow: NSWindow?
+    private func startLaunchYouTube() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--youtube"), i + 1 < args.count, let url = URL(string: args[i + 1]) else { return }
+        let youtube = self.youtube
+        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 1280, height: 800),
+                              styleMask: [.titled, .resizable, .closable], backing: .buffered, defer: false)
+        window.title = "YouTube"
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: YouTubeView().environmentObject(youtube))
+        window.orderFront(nil)
+        launchYouTubeWindow = window
+        youtube.webView.load(URLRequest(url: url))
+        youtube.muted = true
+        youtube.useAsSource()
     }
 
     /// `--capture-window "text"` (scripted tests): capture the first window whose app name or

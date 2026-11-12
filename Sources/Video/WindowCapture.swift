@@ -104,19 +104,60 @@ final class WindowCapture: NSObject, ObservableObject, SCStreamDelegate {
             error = "That window has closed."
             return nil
         }
-        let filter = SCContentFilter(desktopIndependentWindow: scWindow)
+        return await capture(scWindow, crop: nil, as: window)
+    }
+
+    /// Part of one of ParticleVJ's own windows (the YouTube window's video), `crop` in window
+    /// points from its top-left corner. Own windows aren't in the Window menu, so it's looked up here.
+    func startOwn(windowNumber: CGWindowID, crop: CGRect, label: String) async -> WindowCaptureSource? {
+        await stop()
+        let content: SCShareableContent
+        do {
+            content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        } catch {
+            needsPermission = true
+            self.error = "Can't capture the YouTube window. Turn ParticleVJ on under System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen it. (\(error.localizedDescription))"
+            return nil
+        }
+        guard let scWindow = content.windows.first(where: { $0.windowID == windowNumber }) else {
+            error = "The YouTube window isn't on screen (it can't be minimized while it's the source)."
+            return nil
+        }
+        return await capture(scWindow, crop: crop,
+                             as: Window(id: windowNumber, app: "ParticleVJ", title: label, size: crop.size))
+    }
+
+    /// Moves the captured part of the window (own-window captures only).
+    func updateCrop(_ crop: CGRect) async {
+        guard let stream, let scale = cropScale, crop.width >= 16, crop.height >= 16 else { return }
+        try? await stream.updateConfiguration(Self.configuration(size: crop.size, scale: scale, crop: crop))
+        capturing = capturing.map { Window(id: $0.id, app: $0.app, title: $0.title, size: crop.size) }
+    }
+
+    /// Points-to-pixels of the cropped window being captured (nil for a whole window).
+    private var cropScale: CGFloat?
+
+    private static func configuration(size: CGSize, scale: CGFloat, crop: CGRect?) -> SCStreamConfiguration {
         let config = SCStreamConfiguration()
-        let scale = CGFloat(filter.pointPixelScale)
-        let pixels = CGSize(width: scWindow.frame.width * scale, height: scWindow.frame.height * scale)
-        let fit = min(1, Self.maxSide / max(pixels.width, pixels.height))
-        config.width = Int((pixels.width * fit).rounded())
-        config.height = Int((pixels.height * fit).rounded())
+        let pixels = CGSize(width: size.width * scale, height: size.height * scale)
+        let fit = min(1, maxSide / max(pixels.width, pixels.height, 1))
+        config.width = max(2, Int((pixels.width * fit).rounded()))
+        config.height = max(2, Int((pixels.height * fit).rounded()))
+        if let crop { config.sourceRect = crop }
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.colorSpaceName = CGColorSpace.sRGB
         config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
         config.queueDepth = 5
         config.showsCursor = false
         config.capturesAudio = false
+        return config
+    }
+
+    private func capture(_ scWindow: SCWindow, crop: CGRect?, as window: Window) async -> WindowCaptureSource? {
+        let filter = SCContentFilter(desktopIndependentWindow: scWindow)
+        let scale = CGFloat(filter.pointPixelScale)
+        let config = Self.configuration(size: crop?.size ?? scWindow.frame.size, scale: scale, crop: crop)
+        cropScale = crop == nil ? nil : scale
 
         let source = WindowCaptureSource()
         let stream = SCStream(filter: filter, configuration: config, delegate: self)

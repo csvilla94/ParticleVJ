@@ -25,6 +25,7 @@ struct ParticleVJApp: App {
         .commands {
             CommandGroup(after: .windowArrangement) {
                 OpenModGraphButton()
+                OpenYouTubeButton()
             }
             CommandMenu("Show") {
                 // Panic key: cut to black and back. Also a modulation target (Flicker → Blackout).
@@ -64,6 +65,13 @@ struct ParticleVJApp: App {
             }
         }
 
+        // YouTube in its own window (owner request, 2026-11-12): only its video is captured.
+        Window("YouTube", id: YouTubeController.windowID) {
+            YouTubeView()
+                .environmentObject(delegate.state.youtube)
+        }
+        .defaultSize(width: 1280, height: 800)
+
         // Node view of the modulation routes, e.g. on a second screen during a set.
         Window("Modulation Graph", id: ModGraphView.windowID) {
             ModGraphView()
@@ -72,6 +80,15 @@ struct ParticleVJApp: App {
                 .environmentObject(delegate.state.modMatrix)
         }
         .defaultSize(width: 1000, height: 640)
+    }
+}
+
+struct OpenYouTubeButton: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("YouTube") { openWindow(id: YouTubeController.windowID) }
+            .keyboardShortcut("y", modifiers: [.command, .shift])
     }
 }
 

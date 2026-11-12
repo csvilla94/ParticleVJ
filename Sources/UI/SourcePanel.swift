@@ -46,6 +46,7 @@ struct SourcePanel: View {
                         Button("Close") { player.close() }
                     }
                     Spacer()
+                    YouTubeSourceButton()
                     Menu {
                         if capture.windows.isEmpty {
                             Text("No windows found")
@@ -125,5 +126,22 @@ struct SourcePanel: View {
     private static func timecode(_ seconds: Double) -> String {
         let s = max(0, seconds)
         return String(format: "%d:%05.2f", Int(s) / 60, s.truncatingRemainder(dividingBy: 60))
+    }
+}
+
+/// Opens the YouTube window and makes its video the source (it starts once a video plays).
+private struct YouTubeSourceButton: View {
+    @Environment(\.openWindow) private var openWindow
+    @EnvironmentObject private var state: AppState
+
+    var body: some View {
+        Button {
+            openWindow(id: YouTubeController.windowID)
+            state.youtube.useAsSource()
+        } label: {
+            Label("YouTube", systemImage: "play.rectangle")
+        }
+        .fixedSize()
+        .help("Open YouTube in its own window and use just its video as the source (⇧⌘Y opens the window)")
     }
 }
