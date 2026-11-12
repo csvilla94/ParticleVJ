@@ -10,9 +10,12 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
-    # Sign to run locally; no team needed on either laptop.
+    # Signed with a self-signed "ParticleVJ Dev" code-signing certificate (Keychain Access →
+    # Certificate Assistant → Create a Certificate…, Self Signed Root, Code Signing), so macOS
+    # keeps screen-recording and system-audio permission across rebuilds (owner, 2026-11-12).
+    # Each laptop needs its own; no Apple team needed.
     CODE_SIGN_STYLE: Manual
-    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_IDENTITY: "ParticleVJ Dev"
     DEVELOPMENT_TEAM: ""
 
 targets:
