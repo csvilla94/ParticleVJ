@@ -5,13 +5,12 @@ import SwiftUI
 struct ClipsPanel: View {
     @EnvironmentObject private var library: ClipLibrary
     @EnvironmentObject private var player: VideoPlayer
-    @State private var importing = false
     @State private var link = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Button("Import…") { importing = true }
+                Button("Import…", action: chooseFiles)
                     .help("Copy clips or images into the clips folder")
                 Spacer()
                 Button { library.refresh(); NSWorkspace.shared.activateFileViewerSelecting([library.folder]) } label: {
@@ -76,10 +75,21 @@ struct ClipsPanel: View {
                 Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.movie, .image], allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { library.importFiles(urls) }
-        }
         .onAppear { library.refresh() }
+    }
+
+    /// An open panel of its own: a second `.fileImporter` inside the Source panel (which has
+    /// one for Open…) never presented, so Import did nothing (owner, 2026-11-12).
+    private func chooseFiles() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.movie, .image]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.prompt = "Import"
+        panel.message = "Choose clips or images to copy into Movies › ParticleVJ"
+        panel.begin { response in
+            if response == .OK { library.importFiles(panel.urls) }
+        }
     }
 
     private func startDownload() {
