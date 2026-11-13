@@ -47,7 +47,7 @@ struct ParamPanel: View {
         ("Particles", [.particleCount, .particleSize, .particleShape, .particleCubeSpin, .particleOpacity,
                        .particleExposure, .particleFill]),
         ("Image", [.particleBrightness, .particleContrast, .particleSaturation, .particleSampling, .particleThreshold,
-                   .particleSoftness, .particleEdge, .particleEdgeStrength, .particleEdgeColor,
+                   .particleSoftness, .particleEdge, .particleEdgeStrength, .particleEdgeOpacity, .particleEdgeColor,
                    .particleEdgeHue, .particleEdgeSaturation, .particleEdgeBrightness]),
         ("Motion", [.particleFidelity, .particleDisplacement, .particleEdgeTrails, .particleEdgeTrailLength,
                     .particleEdgeTrailSensitivity]),
@@ -251,7 +251,7 @@ struct ParamPanel: View {
             return registry.value(.depthSource) == Float(DepthSourceAI.rawValue) || registry.value(.layersEnabled) >= 0.5
         case _ where id.group == "layers" && id != .layersEnabled: return registry.value(.layersEnabled) >= 0.5
         case .particleEdgeStrength, .particleEdgeColor, .particleEdgeHue, .particleEdgeSaturation, .particleEdgeBrightness:
-            return registry.value(.particleEdge) > 0
+            return registry.value(.particleEdge) > 0 || registry.value(.particleEdgeOpacity) > 0
         case .bloomThreshold, .bloomRadius: return registry.value(.bloomAmount) > 0
         case .trailsDecay, .trailsBlur, .trailsMode, .trailsHalfRes: return registry.value(.trailsAmount) > 0
         case .particleEdgeTrailLength, .particleEdgeTrailSensitivity: return registry.value(.particleEdgeTrails) > 0
@@ -705,6 +705,6 @@ private struct EdgeColorExtras: View {
                     .help("Darker edges take the left of the ramp, brighter ones the right")
             }
         }
-        .disabled(registry.value(.particleEdge) <= 0)
+        .disabled(registry.value(.particleEdge) <= 0 && registry.value(.particleEdgeOpacity) <= 0)
     }
 }

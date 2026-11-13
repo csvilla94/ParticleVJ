@@ -122,7 +122,7 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
     // outlines only, flat areas going dark. No extra samples when Edges is 0.
     float outline = 0.0;
     float3 edgeTint = u.edgeTint.rgb;
-    if (u.edge > 0.0) {
+    if (u.edge > 0.0 || u.edgeOpacity > 0.0) {
         float2 d = 2.0 * u.homeRect.zw / float2(u.columns, u.rows);
         float lod = u.sampleLod + 1.0;
         float3 lw = float3(0.2126, 0.7152, 0.0722);
@@ -140,8 +140,10 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
         // The color's hue along the outline, brightened so thin edges still read, or a fixed
         // glow color (Edge color: White / Ember / Blood) that can exceed 1 and bloom.
         float3 ownHue = lin / max(max(lin.r, max(lin.g, lin.b)), 0.02);
-        float3 edgeColor = mix(ownHue, edgeTint, u.edgeTint.a) * outline;
-        lin = mix(lin, edgeColor, u.edge);
+        float3 lineColor = mix(ownHue, edgeTint, u.edgeTint.a);
+        lin = mix(lin, lineColor * outline, u.edge);
+        // Edge opacity: the outlines drawn over the picture, which keeps its flat areas.
+        lin = mix(lin, lineColor, outline * u.edgeOpacity);
     }
 
     float lum = dot(lin, float3(0.2126, 0.7152, 0.0722));
@@ -248,8 +250,9 @@ kernel void simulateParticles(device Particle *particles [[buffer(BufferIndexPar
         color = mix(color, mix(nextPalette, lin, u.colorPreservationNext), u.paletteBlend);
     }
     // A fixed edge color glows through any palette (reference 4: ember edges on a grey picture).
-    if (u.edge > 0.0 && u.edgeTint.a > 0.0) {
+    if (u.edgeTint.a > 0.0 && (u.edge > 0.0 || u.edgeOpacity > 0.0)) {
         color = mix(color, edgeTint * outline, u.edge * u.edgeTint.a);
+        color = mix(color, edgeTint, outline * u.edgeOpacity * u.edgeTint.a);
     }
 
     color *= layerLight;

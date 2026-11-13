@@ -52,6 +52,7 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case cameraRoll = "camera.roll"
     case particleSaturation = "particles.saturation"
     case particleEdgeColor = "particles.edgeColor"
+    case particleEdgeOpacity = "particles.edgeOpacity"
     case particleEdgeHue = "particles.edgeHue"
     case particleEdgeSaturation = "particles.edgeSaturation"
     case particleEdgeBrightness = "particles.edgeBrightness"
@@ -367,6 +368,8 @@ extension Parameter {
         // Edges (TouchDesigner's Edge TOP): 0 = the picture, 1 = only its outlines.
         Parameter(.particleEdge, name: "Edges", range: 0...1, default: 0, modulatable: true),
         Parameter(.particleEdgeStrength, name: "Edge strength", range: 0.5...12, default: 4, modulatable: true),
+        // Outlines laid over the whole picture (Edges instead fades the flat areas to black).
+        Parameter(.particleEdgeOpacity, name: "Edge opacity", range: 0...1, default: 0, modulatable: true),
         // Outline color: the image's own, or a fixed glow (Ember: reference 4's burning edges).
         // Custom picks one color; the edge palettes (owner request, 2026-11-12: "subtle, not too
         // colorful, primarily darker") run dark → light with the brightness along the outline.

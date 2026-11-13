@@ -168,7 +168,7 @@ typedef struct {
     // Edge trails (owner request, 2026-11-12): outlines of the rendered picture leave streaks.
     float edgeTrailAmount;     // 0 = off; how strongly the streaks show in the tonemap
     float edgeTrailGain;       // how readily a brightness difference counts as an outline
-    float _pad9;
+    float edgeOpacity;         // 0..1 outlines drawn over the whole picture (owner request, 2026-11-12)
 } ParticleUniforms;
 
 

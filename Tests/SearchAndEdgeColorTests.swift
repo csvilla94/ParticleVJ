@@ -6,7 +6,7 @@ final class SearchAndEdgeColorTests: XCTestCase {
     func testSearchFindsControlsByNameAndBoxByTitle() {
         let edge = ParamPanel.matches("edge")
         XCTAssertEqual(edge.map(\.title), ["Image", "Motion"])
-        XCTAssertEqual(Set(edge[0].ids), [.particleEdge, .particleEdgeStrength, .particleEdgeColor,
+        XCTAssertEqual(Set(edge[0].ids), [.particleEdge, .particleEdgeStrength, .particleEdgeOpacity, .particleEdgeColor,
                                           .particleEdgeHue, .particleEdgeSaturation, .particleEdgeBrightness])
         XCTAssertEqual(edge[1].ids, [.particleEdgeTrails, .particleEdgeTrailLength, .particleEdgeTrailSensitivity])
         // A box title brings the whole box.
@@ -60,5 +60,14 @@ final class EdgeTrailsTests: XCTestCase {
         XCTAssertEqual(s.edgeTrailSensitivity, 8)
         XCTAssertTrue(Preset.isIncluded(.particleEdgeTrails))
         XCTAssertTrue(ParameterRegistry.definition(.particleEdgeTrails).modulatable)
+    }
+}
+
+/// Edge opacity (owner request, 2026-11-12): outlines over the picture, off by default.
+final class EdgeOpacityTests: XCTestCase {
+    func testOffByDefaultAndPartOfALook() {
+        XCTAssertEqual(ParticleSettings(ParamSnapshot.defaults()).edgeOpacity, 0)
+        XCTAssertEqual(ParticleSettings(ParamSnapshot.defaults(overriding: [.particleEdgeOpacity: 0.6])).edgeOpacity, 0.6)
+        XCTAssertTrue(Preset.isIncluded(.particleEdgeOpacity))
     }
 }
