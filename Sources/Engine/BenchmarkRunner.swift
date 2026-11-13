@@ -77,7 +77,7 @@ final class BenchmarkRunner {
             .map { CommandLine.arguments[$0.offset + 1] }.joined(separator: " ")
         var csv = "# ParticleVJ benchmark, \(Date()), uncapped GPU-bound, test signal source, no Syphon client, no preview"
             + (overrides.isEmpty ? "" : ", set: \(overrides)") + "\n"
-        csv += "particles,width,height,sprite_px,fps,frame_ms,work_ms,work_max_ms,source_ms,mips_ms,sim_ms,draw_ms,tonemap_ms,depth_ms,person_ms,post_ms,bloom_ms,trails_ms,within_12ms\n"
+        csv += "particles,width,height,sprite_px,fps,frame_ms,work_ms,work_max_ms,source_ms,mips_ms,sim_ms,draw_ms,tonemap_ms,depth_ms,person_ms,post_ms,bloom_ms,trails_ms,edge_trails_ms,within_12ms\n"
 
         var slot = 0
         var frameIndex: UInt32 = 0
@@ -149,7 +149,7 @@ final class BenchmarkRunner {
             csv += "\(particles),\(config.width),\(config.height),\(Int(config.size)),"
                 + String(format: "%.1f,%.3f,%.3f,%.3f,", fps, frameMs, t.workMs, t.workMaxMs)
                 + "\(ms(.source)),\(ms(.mips)),\(ms(.simulate)),\(ms(.particles)),\(ms(.tonemap)),"
-                + "\(ms(.depth)),\(ms(.person)),\(ms(.post)),\(ms(.bloom)),\(ms(.trails)),"
+                + "\(ms(.depth)),\(ms(.person)),\(ms(.post)),\(ms(.bloom)),\(ms(.trails)),\(ms(.edgeTrails)),"
                 + (frameMs <= 12 ? "yes" : "no") + "\n"
         }
 

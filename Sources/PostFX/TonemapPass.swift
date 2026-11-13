@@ -19,7 +19,7 @@ final class TonemapPass {
     /// `trails`, `tilt` and `maskNoise` are only read when their effect is on; any texture can stand in otherwise.
     func encode(into commandBuffer: MTLCommandBuffer, slot: Int, hdr: MTLTexture, bloom: MTLTexture,
                 trails: MTLTexture, image: MTLTexture, tilt: MTLTexture, maskNoise: MTLTexture,
-                output: MTLTexture, uniforms: MTLBuffer, perf: PerfMonitor) {
+                edgeTrail: MTLTexture, output: MTLTexture, uniforms: MTLBuffer, perf: PerfMonitor) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = output
         pass.colorAttachments[0].loadAction = .dontCare
@@ -35,6 +35,7 @@ final class TonemapPass {
         enc.setFragmentTexture(image, index: Int(TextureIndexMaskImage.rawValue))
         enc.setFragmentTexture(tilt, index: Int(TextureIndexTilt.rawValue))
         enc.setFragmentTexture(maskNoise, index: Int(TextureIndexMaskNoise.rawValue))
+        enc.setFragmentTexture(edgeTrail, index: Int(TextureIndexEdgeTrail.rawValue))
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         enc.endEncoding()
     }

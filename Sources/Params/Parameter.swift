@@ -18,6 +18,9 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case particleExposure = "particles.exposure"
     case particleFidelity = "particles.fidelity"
     case particleDisplacement = "particles.displacement"
+    case particleEdgeTrails = "particles.edgeTrails"
+    case particleEdgeTrailLength = "particles.edgeTrailLength"
+    case particleEdgeTrailSensitivity = "particles.edgeTrailSensitivity"
     case particleThreshold = "particles.threshold"
     case particleFill = "particles.fill"
     case particleBrightness = "particles.brightness"
@@ -342,6 +345,11 @@ extension Parameter {
                   modulatable: true),
         Parameter(.particleDisplacement, name: "Displacement", range: 0...1, default: 0,
                   modulatable: true),
+        // Edge trails (owner request, 2026-11-12): moving outlines leave fading streaks.
+        Parameter(.particleEdgeTrails, name: "Edge trails", range: 0...1, default: 0, modulatable: true),
+        Parameter(.particleEdgeTrailLength, name: "Edge trail length", range: 0.85...0.995, default: 0.95,
+                  modulatable: true),
+        Parameter(.particleEdgeTrailSensitivity, name: "Edge sensitivity", range: 1...12, default: 5, modulatable: true),
         Parameter(.particleThreshold, name: "Threshold", range: 0...1, default: 0,
                   modulatable: true),
         // Width of the threshold fade: low = hard mask, high = soft mask (reference 1).

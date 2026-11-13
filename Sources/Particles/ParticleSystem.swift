@@ -71,6 +71,9 @@ struct ParticleSettings {
     var layerMotion: SIMD4<Float>
     var layerPush: SIMD4<Float>
     var trailAmount: Float
+    var edgeTrailAmount: Float
+    var edgeTrailLength: Float
+    var edgeTrailSensitivity: Float
     var trailDecay: Float
     var trailBlur: Float
     var trailMode: TrailMode
@@ -160,6 +163,9 @@ struct ParticleSettings {
         layerMotion = layers(.layersBackMotion, .layersMidMotion, .layersFrontMotion)
         layerPush = layers(.layersBackPush, .layersMidPush, .layersFrontPush)
         trailAmount = snapshot[.trailsAmount]
+        edgeTrailAmount = snapshot[.particleEdgeTrails]
+        edgeTrailLength = snapshot[.particleEdgeTrailLength]
+        edgeTrailSensitivity = snapshot[.particleEdgeTrailSensitivity]
         trailDecay = snapshot[.trailsDecay]
         trailBlur = snapshot[.trailsBlur]
         trailMode = TrailMode(rawValue: UInt32(snapshot[.trailsMode].rounded()))
@@ -391,6 +397,8 @@ final class ParticleSystem {
         u.cubeSpin = settings.cubeSpin
         // Sprite size is pointSize at the fit distance and scales with 1 / view depth.
         u.fitDistance = settings.camera.fitDistance
+        u.edgeTrailAmount = settings.edgeTrailAmount
+        u.edgeTrailGain = settings.edgeTrailSensitivity
         u.edgeTint = settings.edgeColor == .custom ? SIMD4(settings.edgeCustom, 1) : settings.edgeColor.tint
         if let stops = settings.edgeColor.gradient {
             u.edgePalette = (SIMD4(stops[0], 1), SIMD4(stops[1], 1), SIMD4(stops[2], 1))

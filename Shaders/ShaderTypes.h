@@ -165,8 +165,9 @@ typedef struct {
     // along the outline, used instead of edgeTint.rgb when edgePaletteOn is 1.
     vector_float4 edgePalette[3];
     PVUInt edgePaletteOn;
-    float _pad7;
-    float _pad8;
+    // Edge trails (owner request, 2026-11-12): outlines of the rendered picture leave streaks.
+    float edgeTrailAmount;     // 0 = off; how strongly the streaks show in the tonemap
+    float edgeTrailGain;       // how readily a brightness difference counts as an outline
     float _pad9;
 } ParticleUniforms;
 
@@ -257,6 +258,7 @@ typedef enum {
     TextureIndexTilt = 10,       // quarter-resolution blurred particle light (tilt-shift)
     TextureIndexMaskNoise = 11,  // eighth-resolution noise mask
     TextureIndexPersonMask = 12, // smoothed person mask (1 = person), covers homeRect
+    TextureIndexEdgeTrail = 13,  // edge trails (written by the edge-trail pass, read by the tonemap)
 } TextureIndex;
 
 #endif /* ShaderTypes_h */

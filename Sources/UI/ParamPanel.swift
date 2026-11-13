@@ -49,7 +49,8 @@ struct ParamPanel: View {
         ("Image", [.particleBrightness, .particleContrast, .particleSaturation, .particleSampling, .particleThreshold,
                    .particleSoftness, .particleEdge, .particleEdgeStrength, .particleEdgeColor,
                    .particleEdgeHue, .particleEdgeSaturation, .particleEdgeBrightness]),
-        ("Motion", [.particleFidelity, .particleDisplacement]),
+        ("Motion", [.particleFidelity, .particleDisplacement, .particleEdgeTrails, .particleEdgeTrailLength,
+                    .particleEdgeTrailSensitivity]),
         ("Living cloud", [.cloudEnabled, .cloudLife, .cloudVariance, .cloudFade, .cloudTurbulence,
                           .cloudTurbulenceSize, .cloudTurbulenceSpeed]),
         ("Depth (3D)", [.depthSource, .depthAmount, .depthNoise, .depthNoiseScale, .depthNoiseSpeed, .depthSmoothing]),
@@ -253,6 +254,7 @@ struct ParamPanel: View {
             return registry.value(.particleEdge) > 0
         case .bloomThreshold, .bloomRadius: return registry.value(.bloomAmount) > 0
         case .trailsDecay, .trailsBlur, .trailsMode, .trailsHalfRes: return registry.value(.trailsAmount) > 0
+        case .particleEdgeTrailLength, .particleEdgeTrailSensitivity: return registry.value(.particleEdgeTrails) > 0
         case .tiltPosition, .tiltWidth: return registry.value(.tiltBlur) > 0
         case .personAmount, .personQuality, .personSmoothing:
             return registry.value(.personMode) != Float(PersonModeOff.rawValue)

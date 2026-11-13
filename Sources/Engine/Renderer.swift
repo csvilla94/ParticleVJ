@@ -47,6 +47,7 @@ final class Renderer {
     private let person: DepthPass
     private let bloom: BloomPass
     private let trails: TrailsPass
+    private let edgeTrails: TrailsPass
     private let postPrep: PostPrepPass
     /// What the source texture (and its mips) currently hold, so an unchanged picture isn't
     /// redrawn: a 30 fps clip at 60 fps output repeats every other frame, a still never changes.
@@ -66,6 +67,8 @@ final class Renderer {
         person = try DepthPass(device: device, library: gpu.library, pass: .person, label: "Person mask")
         bloom = try BloomPass(device: device, library: gpu.library)
         trails = try TrailsPass(device: device, library: gpu.library)
+        edgeTrails = try TrailsPass(device: device, library: gpu.library, kernel: "edgeTrailsUpdate",
+                                    pass: .edgeTrails, label: "Edge trails")
         postPrep = try PostPrepPass(device: device, library: gpu.library)
 
         sourcePipeline = try Self.makePipeline(device: device, library: gpu.library, label: "Source",
@@ -137,6 +140,7 @@ final class Renderer {
         guard mode == .particles else {
             sourceState = nil   // Video mode doesn't keep the source texture up to date
             trails.skip()
+            edgeTrails.skip()
             encodeSource(into: commandBuffer, slot: slot, target: t.output, video: video, perf: perf)
             return FrameResult(passes: [.source], particleCount: 0)
         }
@@ -197,14 +201,24 @@ final class Renderer {
         var trailTexture: MTLTexture?
         if particleSettings.trailAmount > 0 {
             trailTexture = trails.encode(into: commandBuffer, slot: slot, hdr: t.hdr, uniforms: particleUniforms,
-                                         settings: particleSettings, dt: dt, perf: perf)
+                                         decay: particleSettings.trailDecay, blur: particleSettings.trailBlur,
+                                         halfRes: particleSettings.trailHalfRes, dt: dt, perf: perf)
             if trailTexture != nil { passes.insert(.trails) }
         } else {
             trails.skip()
         }
+        var edgeTrailTexture: MTLTexture?
+        if particleSettings.edgeTrailAmount > 0 {
+            edgeTrailTexture = edgeTrails.encode(into: commandBuffer, slot: slot, hdr: t.hdr, uniforms: particleUniforms,
+                                                 decay: particleSettings.edgeTrailLength, blur: 1, halfRes: true,
+                                                 dt: dt, perf: perf)
+            if edgeTrailTexture != nil { passes.insert(.edgeTrails) }
+        } else {
+            edgeTrails.skip()
+        }
         tonemap.encode(into: commandBuffer, slot: slot, hdr: t.hdr, bloom: t.bloomA, trails: trailTexture ?? t.bloomA,
                        image: t.sourceLinear, tilt: postPrep.tiltTexture ?? t.bloomA,
-                       maskNoise: postPrep.maskTexture ?? t.bloomA, output: t.output, uniforms: particleUniforms, perf: perf)
+                       maskNoise: postPrep.maskTexture ?? t.bloomA, edgeTrail: edgeTrailTexture ?? t.bloomA, output: t.output, uniforms: particleUniforms, perf: perf)
         return FrameResult(passes: passes, particleCount: grid.count, usedAIDepth: depthMap != nil,
                            usedPersonMask: personMask != nil)
     }
@@ -234,7 +248,7 @@ final class Renderer {
     }
 
     /// A new clip: trails start over instead of smearing the old one into it. Render thread only.
-    func resetTrails() { trails.reset() }
+    func resetTrails() { trails.reset(); edgeTrails.reset() }
 
     /// Draws a finished output frame into the preview drawable, aspect-fit. Called from the
     /// preview thread with the exact texture that frame was rendered into.

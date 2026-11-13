@@ -12,6 +12,7 @@ enum GPUPass: Int, CaseIterable, Sendable {
     case post
     case bloom
     case trails
+    case edgeTrails
     case tonemap
     case preview
 
@@ -26,6 +27,7 @@ enum GPUPass: Int, CaseIterable, Sendable {
         case .post: return "Post"
         case .bloom: return "Bloom"
         case .trails: return "Trails"
+        case .edgeTrails: return "Edge trails"
         case .tonemap: return "Tonemap"
         case .preview: return "Preview"
         }

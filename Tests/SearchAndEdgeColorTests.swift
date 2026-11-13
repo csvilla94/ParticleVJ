@@ -5,9 +5,10 @@ import XCTest
 final class SearchAndEdgeColorTests: XCTestCase {
     func testSearchFindsControlsByNameAndBoxByTitle() {
         let edge = ParamPanel.matches("edge")
-        XCTAssertEqual(edge.map(\.title), ["Image"])
+        XCTAssertEqual(edge.map(\.title), ["Image", "Motion"])
         XCTAssertEqual(Set(edge[0].ids), [.particleEdge, .particleEdgeStrength, .particleEdgeColor,
                                           .particleEdgeHue, .particleEdgeSaturation, .particleEdgeBrightness])
+        XCTAssertEqual(edge[1].ids, [.particleEdgeTrails, .particleEdgeTrailLength, .particleEdgeTrailSensitivity])
         // A box title brings the whole box.
         XCTAssertEqual(ParamPanel.matches("bloom").first?.ids, [.bloomAmount, .bloomThreshold, .bloomRadius])
         // Case-insensitive, every word must match, menu choices count.
@@ -44,5 +45,20 @@ final class SearchAndEdgeColorTests: XCTestCase {
             XCTAssertLessThan(stops[2].max() - stops[2].min(), 0.25, "\(p.label) stays muted")
         }
         XCTAssertNil(EdgeColor.image.gradient)
+    }
+}
+
+/// Edge trails (owner request, 2026-11-12): off by default, in the Motion box, part of a look.
+final class EdgeTrailsTests: XCTestCase {
+    func testOffByDefaultAndFollowsTheControls() {
+        XCTAssertEqual(ParticleSettings(ParamSnapshot.defaults()).edgeTrailAmount, 0)
+        let s = ParticleSettings(ParamSnapshot.defaults(overriding: [.particleEdgeTrails: 0.7,
+                                                                     .particleEdgeTrailLength: 0.97,
+                                                                     .particleEdgeTrailSensitivity: 8]))
+        XCTAssertEqual(s.edgeTrailAmount, 0.7)
+        XCTAssertEqual(s.edgeTrailLength, 0.97)
+        XCTAssertEqual(s.edgeTrailSensitivity, 8)
+        XCTAssertTrue(Preset.isIncluded(.particleEdgeTrails))
+        XCTAssertTrue(ParameterRegistry.definition(.particleEdgeTrails).modulatable)
     }
 }

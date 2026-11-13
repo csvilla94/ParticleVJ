@@ -278,6 +278,41 @@ kernel void trailsUpdate(texture2d<float> hdr [[texture(TextureIndexSource)]],
     out.write(float4(trail, 1.0), gid);
 }
 
+// Edge trails (owner request, 2026-11-12): the outlines in the particle light (brightness
+// differences one trail texel to each side), kept in a fading, softly blurred history like
+// Trails, so moving outlines leave streaks while flat areas don't smear. Half resolution.
+kernel void edgeTrailsUpdate(texture2d<float> hdr [[texture(TextureIndexSource)]],
+                             texture2d<float> previous [[texture(TextureIndexTrailPrevious)]],
+                             texture2d<float, access::write> out [[texture(TextureIndexTrail)]],
+                             constant ParticleUniforms &u [[buffer(BufferIndexParticleUniforms)]],
+                             constant TrailUniforms &t [[buffer(0)]],
+                             uint2 gid [[thread_position_in_grid]]) {
+    uint2 size = uint2(out.get_width(), out.get_height());
+    if (any(gid >= size)) return;
+    constexpr sampler s(filter::linear, address::clamp_to_edge);
+    float2 uv = (float2(gid) + 0.5) / float2(size);
+    float2 o = 1.0 / float2(size);
+    const float3 lw = float3(0.2126, 0.7152, 0.0722);
+    float3 light = particleLight(hdr.sample(s, uv), u);
+    float l = dot(particleLight(hdr.sample(s, uv - float2(o.x, 0)), u), lw);
+    float r = dot(particleLight(hdr.sample(s, uv + float2(o.x, 0)), u), lw);
+    float d = dot(particleLight(hdr.sample(s, uv - float2(0, o.y)), u), lw);
+    float b = dot(particleLight(hdr.sample(s, uv + float2(0, o.y)), u), lw);
+    // Perceptual differences, so dark and bright outlines count alike.
+    float g = length(float2(sqrt(max(r, 0.0)) - sqrt(max(l, 0.0)), sqrt(max(b, 0.0)) - sqrt(max(d, 0.0))));
+    float outline = saturate((g - 0.03) * u.edgeTrailGain);
+    float3 edge = light * outline;
+    float3 trail = edge;
+    if (t.reset == 0) {
+        float2 p = t.blur * o;
+        float3 prev = previous.sample(s, uv).rgb * 0.4
+            + (previous.sample(s, uv + float2(p.x, 0)).rgb + previous.sample(s, uv - float2(p.x, 0)).rgb
+             + previous.sample(s, uv + float2(0, p.y)).rgb + previous.sample(s, uv - float2(0, p.y)).rgb) * 0.15;
+        trail = max(edge, prev * t.decay);
+    }
+    out.write(float4(trail, 1.0), gid);
+}
+
 fragment float4 tonemapFragment(FullscreenOut in [[stage_in]],
                                 constant ParticleUniforms &u [[buffer(BufferIndexParticleUniforms)]],
                                 texture2d<float> hdr [[texture(TextureIndexSource)]],
@@ -285,7 +320,8 @@ fragment float4 tonemapFragment(FullscreenOut in [[stage_in]],
                                 texture2d<float> trails [[texture(TextureIndexTrail)]],
                                 texture2d<float> image [[texture(TextureIndexMaskImage)]],
                                 texture2d<float> tilt [[texture(TextureIndexTilt)]],
-                                texture2d<float> maskNoise [[texture(TextureIndexMaskNoise)]]) {
+                                texture2d<float> maskNoise [[texture(TextureIndexMaskNoise)]],
+                                texture2d<float> edgeTrail [[texture(TextureIndexEdgeTrail)]]) {
     float4 acc = hdr.read(uint2(in.position.xy));
     float3 lit = particleLight(acc, u);
     float2 px = in.position.xy;
@@ -311,6 +347,12 @@ fragment float4 tonemapFragment(FullscreenOut in [[stage_in]],
         } else {
             lit = mix(lit, max(lit, trail), u.trailAmount);
         }
+    }
+    // Edge trails: where an outline was, its fading streak shows if brighter than what's there.
+    if (u.edgeTrailAmount > 0.0) {
+        constexpr sampler s(filter::linear, address::clamp_to_edge);
+        float3 streak = edgeTrail.sample(s, px / u.outputSize).rgb;
+        lit = mix(lit, max(lit, streak), u.edgeTrailAmount);
     }
     if (u.bloomAmount > 0.0) {
         constexpr sampler s(filter::linear, address::clamp_to_edge);

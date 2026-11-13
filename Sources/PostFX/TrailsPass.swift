@@ -7,15 +7,21 @@ import Metal
 final class TrailsPass {
     private let pipeline: MTLComputePipelineState
     private let device: MTLDevice
+    private let gpuPass: GPUPass
+    private let label: String
     private var textures: [MTLTexture] = []
     /// Which of `textures` holds the latest trail.
     private var latest = 0
     private var valid = false
 
-    init(device: MTLDevice, library: MTLLibrary) throws {
+    /// `kernel: "edgeTrailsUpdate"` makes the Edge trails pass (owner request, 2026-11-12).
+    init(device: MTLDevice, library: MTLLibrary, kernel: String = "trailsUpdate", pass: GPUPass = .trails,
+         label: String = "Trails") throws {
         self.device = device
-        guard let fn = library.makeFunction(name: "trailsUpdate") else { throw GPUError.creationFailed("kernel trailsUpdate") }
+        guard let fn = library.makeFunction(name: kernel) else { throw GPUError.creationFailed("kernel \(kernel)") }
         pipeline = try device.makeComputePipelineState(function: fn)
+        gpuPass = pass
+        self.label = label
     }
 
     /// Forget the history (new clip). Render thread only.
@@ -24,8 +30,8 @@ final class TrailsPass {
     /// Updates the trail from this frame's HDR light and returns the texture the tonemap reads.
     /// Nil (and the history dropped) when it couldn't allocate.
     func encode(into commandBuffer: MTLCommandBuffer, slot: Int, hdr: MTLTexture, uniforms: MTLBuffer,
-                settings: ParticleSettings, dt: Float, perf: PerfMonitor) -> MTLTexture? {
-        let divisor = settings.trailHalfRes ? 2 : 1
+                decay: Float, blur: Float, halfRes: Bool, dt: Float, perf: PerfMonitor) -> MTLTexture? {
+        let divisor = halfRes ? 2 : 1
         let width = max(1, hdr.width / divisor), height = max(1, hdr.height / divisor)
         if textures.first.map({ $0.width != width || $0.height != height }) ?? true {
             // Allocated on first use and when the size changes (rare: resolution or Half
@@ -36,7 +42,7 @@ final class TrailsPass {
                 desc.usage = [.shaderRead, .shaderWrite]
                 desc.storageMode = .private
                 let t = device.makeTexture(descriptor: desc)
-                t?.label = "Trails \(i) \(width)x\(height)"
+                t?.label = "\(label) \(i) \(width)x\(height)"
                 return t
             }
             valid = false
@@ -44,13 +50,13 @@ final class TrailsPass {
         }
 
         let pass = MTLComputePassDescriptor()
-        perf.attach(.trails, slot: slot, to: pass)
+        perf.attach(gpuPass, slot: slot, to: pass)
         guard let enc = commandBuffer.makeComputeCommandEncoder(descriptor: pass) else { return nil }
-        enc.label = "Trails"
+        enc.label = label
         let previous = textures[latest], next = textures[1 - latest]
         // Decay is per 60 fps frame; scaled by dt, trails last as long at any frame rate.
-        var t = TrailUniforms(decay: pow(min(max(settings.trailDecay, 0), 1), dt * 60),
-                              blur: settings.trailBlur / Float(divisor), reset: valid ? 0 : 1, _pad: 0)
+        var t = TrailUniforms(decay: pow(min(max(decay, 0), 1), dt * 60),
+                              blur: blur / Float(divisor), reset: valid ? 0 : 1, _pad: 0)
         enc.setComputePipelineState(pipeline)
         enc.setTexture(hdr, index: Int(TextureIndexSource.rawValue))
         enc.setTexture(previous, index: Int(TextureIndexTrailPrevious.rawValue))
