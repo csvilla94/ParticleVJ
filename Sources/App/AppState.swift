@@ -144,7 +144,6 @@ final class AppState: ObservableObject {
         window.orderFront(nil)
         launchYouTubeWindow = window
         youtube.webView.load(URLRequest(url: url))
-        youtube.muted = true
         youtube.useAsSource()
     }
 

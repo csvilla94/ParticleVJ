@@ -18,7 +18,15 @@ final class YouTubeController: NSObject, ObservableObject, WKScriptMessageHandle
     /// Where the video is in the window (points from the window's top-left), nil when no
     /// video is on the page.
     @Published private(set) var videoRect: CGRect?
-    @Published var muted = false { didSet { applyMute() } }
+    /// Muted unless the owner turns it on (owner request, 2026-11-12: "default YouTube should be
+    /// muted"); the choice is remembered.
+    @Published var muted = UserDefaults.standard.object(forKey: YouTubeController.mutedKey) as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(muted, forKey: Self.mutedKey)
+            applyMute()
+        }
+    }
+    static let mutedKey = "youtube.muted"
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
     @Published private(set) var status: String?
@@ -38,7 +46,7 @@ final class YouTubeController: NSObject, ObservableObject, WKScriptMessageHandle
     private static let script = """
     (function () {
       if (window.__pvj) return; window.__pvj = true;
-      window.pvjMuted = window.pvjMuted || false;
+      if (window.pvjMuted === undefined) window.pvjMuted = __PVJ_MUTED__;
       let last = '';
       function tick() {
         let best = null, area = 0;
@@ -65,7 +73,10 @@ final class YouTubeController: NSObject, ObservableObject, WKScriptMessageHandle
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.isElementFullscreenEnabled = false   // theater mode instead
         let content = WKUserContentController()
-        content.addUserScript(WKUserScript(source: Self.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        // Muted from the first frame of every page, before anything can play out loud.
+        let startMuted = UserDefaults.standard.object(forKey: Self.mutedKey) as? Bool ?? true
+        content.addUserScript(WKUserScript(source: Self.script.replacingOccurrences(of: "__PVJ_MUTED__", with: "\(startMuted)"),
+                                           injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         config.userContentController = content
         webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
         // Safari's own identity: YouTube and Google sign-in treat the page like Safari.
@@ -98,7 +109,7 @@ final class YouTubeController: NSObject, ObservableObject, WKScriptMessageHandle
             Task { @MainActor in
                 guard let self else { return }
                 let js = "JSON.stringify({title: document.title, videos: [...document.querySelectorAll('video')].map(v => " +
-                    "({paused: v.paused, ready: v.readyState, t: Math.round(v.currentTime*10)/10, w: v.videoWidth, h: v.videoHeight}))})"
+                    "({paused: v.paused, muted: v.muted, ready: v.readyState, t: Math.round(v.currentTime*10)/10, w: v.videoWidth, h: v.videoHeight}))})"
                 self.webView.evaluateJavaScript(js) { result, error in
                     let line = "youtube: \(result ?? error?.localizedDescription ?? "?") rect=\(String(describing: self.videoRect)) active=\(self.active) status=\(self.status ?? "-")\n"
                     FileHandle.standardError.write(Data(line.utf8))
