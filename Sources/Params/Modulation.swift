@@ -83,7 +83,8 @@ enum ModCurve: String, CaseIterable, Codable, Sendable {
 }
 
 /// One modulation route: `source` moves `target` by up to `depth` × the parameter's full
-/// range (negative pushes it down), shaped by `curve` and eased over `smoothing` seconds.
+/// range (Fixed) or × its current value (Relative, "× Value"); negative pushes it down.
+/// Shaped by `curve` and eased over `smoothing` seconds.
 struct ModRoute: Identifiable, Codable, Hashable, Sendable {
     var id = UUID()
     var source: ModSource
@@ -92,6 +93,49 @@ struct ModRoute: Identifiable, Codable, Hashable, Sendable {
     var curve: ModCurve = .linear
     var smoothing: Float = 0.05
     var enabled = true
+    /// × Value (owner request, 2026-11-12): the reach scales with where the slider sits, so
+    /// raising the slider widens the range in proportion. Off (Fixed) for routes saved before.
+    var relative = false
+
+    init(id: UUID = UUID(), source: ModSource, target: ParamID, depth: Float = 0.25, curve: ModCurve = .linear,
+         smoothing: Float = 0.05, enabled: Bool = true, relative: Bool = false) {
+        self.id = id
+        self.source = source
+        self.target = target
+        self.depth = depth
+        self.curve = curve
+        self.smoothing = smoothing
+        self.enabled = enabled
+        self.relative = relative
+    }
+
+    /// Routes and presets saved before `relative` existed still load (as Fixed).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        source = try c.decode(ModSource.self, forKey: .source)
+        target = try c.decode(ParamID.self, forKey: .target)
+        depth = try c.decodeIfPresent(Float.self, forKey: .depth) ?? 0.25
+        curve = try c.decodeIfPresent(ModCurve.self, forKey: .curve) ?? .linear
+        smoothing = try c.decodeIfPresent(Float.self, forKey: .smoothing) ?? 0.05
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        relative = try c.decodeIfPresent(Bool.self, forKey: .relative) ?? false
+    }
+
+    /// The most this route moves the target from `base`, in the target's units.
+    func amount(base: Float, span: Float) -> Float {
+        depth * (relative ? abs(base) : span)
+    }
+
+    /// Everywhere this route can take the target from `base` (clamped to its range): one way
+    /// for audio sources, both ways around `base` for LFOs.
+    func reach(base: Float, param: Parameter) -> ClosedRange<Float> {
+        let r = param.range
+        let a = amount(base: base, span: r.upperBound - r.lowerBound)
+        let lo = source.isBipolar ? base - abs(a) : min(base, base + a)
+        let hi = source.isBipolar ? base + abs(a) : max(base, base + a)
+        return min(max(lo, r.lowerBound), r.upperBound)...min(max(hi, r.lowerBound), r.upperBound)
+    }
 
     static let depthRange: ClosedRange<Float> = -1...1
 
@@ -191,7 +235,8 @@ final class Modulator {
             // Curves shape the magnitude; a bipolar (LFO) source keeps its sign.
             let x = route.source.value(inputs)
             let shaped = route.curve.apply(abs(x)) * (x < 0 ? -1 : 1)
-            let target = route.enabled ? shaped * route.depth * span[i] : 0
+            let reach = route.relative ? abs(base.value(at: targetIndex[i])) : span[i]
+            let target = route.enabled ? shaped * route.depth * reach : 0
             let tau = route.smoothing
             smoothed[i] += (target - smoothed[i]) * (tau > 0.001 ? 1 - exp(-dt / tau) : 1)
             offsets[targetIndex[i]] += smoothed[i]

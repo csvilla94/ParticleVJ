@@ -278,6 +278,12 @@ struct Parameter: Identifiable, Sendable {
         self.step = step
     }
 
+    /// Where `value` sits along the range, 0…1 (as a linear slider shows it).
+    func normalized(_ value: Float) -> Float {
+        let span = range.upperBound - range.lowerBound
+        return span > 0 ? min(max((value - range.lowerBound) / span, 0), 1) : 0
+    }
+
     /// Clamps to the range and snaps toggles and choices to a legal value.
     func sanitize(_ value: Float) -> Float {
         let v = value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : defaultValue

@@ -140,6 +140,7 @@ private struct SourceCard: View {
 private struct TargetRow: View {
     let route: ModRoute
     @EnvironmentObject private var modMatrix: ModMatrix
+    @EnvironmentObject private var registry: ParameterRegistry
 
     private var param: Parameter { ParameterRegistry.definition(route.target) }
 
@@ -177,9 +178,19 @@ private struct TargetRow: View {
             HStack(spacing: 6) {
                 Slider(value: Binding(get: { route.depth }, set: { v in update { $0.depth = v } }),
                        in: ModRoute.depthRange)
-                Text(depthText).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    .frame(minWidth: 70, alignment: .trailing)
+                    .help("How far it can move the control: right pushes up, left pushes down")
+                Text(amountText).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .frame(minWidth: 62, alignment: .trailing)
             }
+
+            // Where the control can go: the full range, the slider (white tick), the reach
+            // (colored band) and where it is now (dot).
+            let base = registry.value(route.target)
+            let reach = route.reach(base: base, param: param)
+            RouteRangeBar(param: param, base: base, reach: reach, color: ModGraphView.color(route.source))
+                .frame(height: 10)
+            Text(reachText(base: base, reach: reach))
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
 
             HStack(spacing: 6) {
                 Picker("Curve", selection: Binding(get: { route.curve }, set: { v in update { $0.curve = v } })) {
@@ -188,6 +199,16 @@ private struct TargetRow: View {
                 .labelsHidden()
                 .fixedSize()
                 .help("Lin: as is. Exp: only strong signals move it. Log: small signals already move it. S: eases both ends.")
+                Picker("Amount", selection: Binding(get: { route.relative }, set: { v in update { $0.relative = v } })) {
+                    Text("Fixed").tag(false)
+                    Text("× Value").tag(true)
+                }
+                .labelsHidden()
+                .fixedSize()
+                .help("Fixed: moves by a set share of the control's whole range. × Value: moves by a share of where the slider sits, so raising the slider widens the range.")
+                Spacer()
+            }
+            HStack(spacing: 6) {
                 Text("Smooth").font(.caption).foregroundStyle(.secondary)
                 Slider(value: Binding(get: { route.smoothing }, set: { v in update { $0.smoothing = v } }),
                        in: ModRoute.smoothingRange)
@@ -198,13 +219,31 @@ private struct TargetRow: View {
         .opacity(route.enabled ? 1 : 0.55)
     }
 
-    /// "+25 % · +45°": depth as a share of the range, and in the target's units.
-    private var depthText: String {
+    /// The slider's amount: "+25 % of range" (Fixed) or "× 1.25" (× Value; LFOs "× 0.75–1.25").
+    private var amountText: String {
+        if route.relative {
+            let d = route.depth
+            return route.source.isBipolar
+                ? String(format: "× %.2f–%.2f", max(0, 1 - abs(d)), 1 + abs(d))
+                : String(format: "× %.2f", max(0, 1 + d))
+        }
+        return String(format: "%@%.0f%% of range", route.source.isBipolar ? "±" : (route.depth < 0 ? "−" : "+"),
+                      abs(route.depth) * 100)
+    }
+
+    /// "0.30 → 0.55" (audio: from the slider toward the far end) or "0.25 ↔ 0.35" (LFO).
+    private func reachText(base: Float, reach: ClosedRange<Float>) -> String {
+        if route.source.isBipolar {
+            return "\(format(reach.lowerBound)) ↔ \(format(reach.upperBound))"
+        }
+        let far = route.depth >= 0 ? reach.upperBound : reach.lowerBound
+        return "\(format(base)) → \(format(far))"
+    }
+
+    private func format(_ v: Float) -> String {
         let span = param.range.upperBound - param.range.lowerBound
-        let amount = route.depth * span
         let unit = param.unit.rawValue
-        let units = span >= 20 ? String(format: "%+.0f", amount) : String(format: "%+.2f", amount)
-        return String(format: "%+.0f%%", route.depth * 100) + " · " + units + (unit.isEmpty ? "" : " \(unit)")
+        return (span >= 20 ? String(format: "%.0f", v) : String(format: "%.2f", v)) + (unit.isEmpty ? "" : " \(unit)")
     }
 }
 
@@ -290,5 +329,50 @@ private struct OpenGraphLink: View {
             Label("Open node view", systemImage: "point.3.connected.trianglepath.dotted")
         }
         .help("Wire sources to parameters with cables (⇧⌘G)")
+    }
+}
+
+/// One route's reach on its target: the full range as a track, the colored band it can move
+/// through, a white tick at the slider's value, and (live) where the control is now.
+private struct RouteRangeBar: View {
+    let param: Parameter
+    let base: Float
+    let reach: ClosedRange<Float>
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let x = { (v: Float) -> CGFloat in CGFloat(param.normalized(v)) * w }
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.secondary.opacity(0.2)).frame(height: 4)
+                Capsule().fill(color.opacity(0.55))
+                    .frame(width: max(x(reach.upperBound) - x(reach.lowerBound), 2), height: 6)
+                    .offset(x: x(reach.lowerBound))
+                Rectangle().fill(Color.primary).frame(width: 2, height: 10).offset(x: x(base) - 1)
+                LiveRouteDot(param: param, base: base, color: color, width: w)
+            }
+            .frame(height: 10)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Modulation range")
+    }
+}
+
+/// Where the modulated control is right now (only this follows the live stats).
+private struct LiveRouteDot: View {
+    let param: Parameter
+    let base: Float
+    let color: Color
+    let width: CGFloat
+    @EnvironmentObject private var live: LiveStats
+
+    var body: some View {
+        let i = ParameterRegistry.index(of: param.id)
+        let offsets = live.stats.modulation
+        let now = min(max(base + (i < offsets.count ? offsets[i] : 0), param.range.lowerBound), param.range.upperBound)
+        Circle().fill(color).overlay(Circle().strokeBorder(Color.black.opacity(0.4)))
+            .frame(width: 8, height: 8)
+            .offset(x: CGFloat(param.normalized(now)) * width - 4)
     }
 }

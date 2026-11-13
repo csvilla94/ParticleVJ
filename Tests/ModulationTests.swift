@@ -136,3 +136,44 @@ final class ModulationTests: XCTestCase {
         XCTAssertEqual(abs(p.x / p.w), 1, accuracy: 1e-4)
     }
 }
+
+/// Route reach and × Value (owner request, 2026-11-12).
+final class ModRouteReachTests: XCTestCase {
+    private let depth = ParameterRegistry.definition(.depthAmount)   // 0…1
+
+    func testFixedReachIsAShareOfTheRange() {
+        let up = ModRoute(source: .lowHit, target: .depthAmount, depth: 0.25)
+        XCTAssertEqual(up.reach(base: 0.3, param: depth), 0.3...0.55)
+        let down = ModRoute(source: .lowHit, target: .depthAmount, depth: -0.2)
+        XCTAssertEqual(down.reach(base: 0.3, param: depth).lowerBound, 0.1, accuracy: 1e-6)
+        let lfo = ModRoute(source: .lfo1, target: .depthAmount, depth: 0.05)
+        XCTAssertEqual(lfo.reach(base: 0.3, param: depth).lowerBound, 0.25, accuracy: 1e-6)
+        XCTAssertEqual(lfo.reach(base: 0.3, param: depth).upperBound, 0.35, accuracy: 1e-6)
+        // Clamped to the control's own limits.
+        XCTAssertEqual(ModRoute(source: .lowHit, target: .depthAmount, depth: 1).reach(base: 0.8, param: depth), 0.8...1)
+    }
+
+    func testRelativeReachScalesWithTheSlider() {
+        let r = ModRoute(source: .lowHit, target: .depthAmount, depth: 0.5, relative: true)
+        XCTAssertEqual(r.reach(base: 0.2, param: depth).upperBound, 0.3, accuracy: 1e-6)
+        XCTAssertEqual(r.reach(base: 0.4, param: depth).upperBound, 0.6, accuracy: 1e-6)   // twice the slider, twice the reach
+    }
+
+    func testRelativeRouteModulatesByTheValue() {
+        let m = Modulator()
+        m.setRoutes([ModRoute(source: .lowLevel, target: .depthAmount, depth: 0.5, smoothing: 0, relative: true)])
+        var bands = AudioBands()
+        bands.level[0] = 1
+        let base = ParamSnapshot.defaults(overriding: [.depthAmount: 0.4])
+        XCTAssertEqual(m.apply(to: base, bands: bands, dt: 1 / 60)[.depthAmount], 0.6, accuracy: 1e-5)
+    }
+
+    func testOldSavedRoutesLoadAsFixed() throws {
+        let json = #"{"id":"F4FEAD4F-5AE2-409B-94DC-7689EC99BDEC","source":"lowHit","target":"particles.edge","depth":0.35,"curve":"linear","smoothing":0.03,"enabled":true}"#
+        let route = try JSONDecoder().decode(ModRoute.self, from: Data(json.utf8))
+        XCTAssertFalse(route.relative)
+        XCTAssertEqual(route.depth, 0.35)
+        let back = try JSONDecoder().decode(ModRoute.self, from: JSONEncoder().encode(ModRoute(source: .lfo2, target: .depthAmount, relative: true)))
+        XCTAssertTrue(back.relative)
+    }
+}
