@@ -3,6 +3,7 @@ import SwiftUI
 struct MainView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var player: VideoPlayer
+    @Environment(\.undoManager) private var undoManager
 
     /// Stateless: it reads and writes the registry, and reads the output size from stats.
     private var navigator: CameraNavigator {
@@ -43,6 +44,9 @@ struct MainView: View {
             Divider()
             LiveStatusBar()
         }
+        // Edit → Undo / Redo (⌘Z, ⇧⌘Z, ⌘Y) step back and forth through control changes.
+        .onAppear { state.registry.undoManager = undoManager }
+        .onChange(of: undoManager) { _, manager in state.registry.undoManager = manager }
     }
 }
 

@@ -113,6 +113,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Space = play/pause, except while typing in a text field (e.g. the Syphon name) and in
         // web pages (the YouTube window: Space is YouTube's own play/pause there).
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            // ⌘Y = Redo too (owner request, 2026-11-12), alongside the standard ⇧⌘Z.
+            if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+               event.charactersIgnoringModifiers?.lowercased() == "y" {
+                NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
+                return nil
+            }
             guard let self,
                   event.keyCode == 49,   // space
                   event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,

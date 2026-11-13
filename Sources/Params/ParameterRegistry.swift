@@ -24,6 +24,15 @@ final class ParameterRegistry: ObservableObject {
     /// Read by the render thread with `tryGet()`.
     nonisolated let snapshotBox: TryLockBox<ParamSnapshot>
 
+    /// Undo / redo (owner request, 2026-11-12: ⌘Z, ⇧⌘Z / ⌘Y). The main window's undo manager,
+    /// set when it appears. Every change is undoable; changes closer together than
+    /// `undoGroupGap` (a slider drag, a knob turn, a preset load) undo as one step.
+    weak var undoManager: UndoManager?
+    static let undoGroupGap: TimeInterval = 0.6
+    private var lastChange = Date.distantPast
+    /// The clock, replaceable in tests.
+    var now: () -> Date = Date.init
+
     init() {
         let defaults = Self.definitions.map(\.defaultValue)
         values = defaults
@@ -36,6 +45,7 @@ final class ParameterRegistry: ObservableObject {
         let i = Self.index(of: id)
         let v = Self.definitions[i].sanitize(newValue)
         guard values[i] != v else { return }
+        recordUndo(before: values)
         values[i] = v
         publish()
     }
@@ -52,6 +62,7 @@ final class ParameterRegistry: ObservableObject {
             next[i] = Self.definitions[i].sanitize(v)
         }
         guard next != values else { return }
+        recordUndo(before: values)
         values = next
         publish()
     }
@@ -59,8 +70,38 @@ final class ParameterRegistry: ObservableObject {
     func reset(_ id: ParamID) { set(id, Self.definition(id).defaultValue) }
 
     func resetAll() {
-        values = Self.definitions.map(\.defaultValue)
+        let defaults = Self.definitions.map(\.defaultValue)
+        guard defaults != values else { return }
+        recordUndo(before: values)
+        values = defaults
         publish()
+    }
+
+    /// The first change after a pause saves what the controls were; the rest of the gesture
+    /// joins that step.
+    private func recordUndo(before: [Float]) {
+        let time = now()
+        defer { lastChange = time }
+        guard let undoManager, time.timeIntervalSince(lastChange) > Self.undoGroupGap else { return }
+        registerRestore(before, on: undoManager)
+    }
+
+    private func registerRestore(_ saved: [Float], on undoManager: UndoManager) {
+        // A window's undo manager groups by event; one that doesn't (tests) gets a group per step.
+        let ownGroup = !undoManager.groupsByEvent
+        if ownGroup { undoManager.beginUndoGrouping() }
+        undoManager.registerUndo(withTarget: self) { registry in registry.restore(saved) }
+        undoManager.setActionName("Control Changes")
+        if ownGroup { undoManager.endUndoGrouping() }
+    }
+
+    /// Undo or redo: puts the saved values back and registers the way back (the undo
+    /// manager files it as redo during an undo, and as undo during a redo).
+    private func restore(_ saved: [Float]) {
+        if let undoManager { registerRestore(values, on: undoManager) }
+        values = saved
+        publish()
+        lastChange = .distantPast   // the next change starts a new step
     }
 
     func snapshot() -> ParamSnapshot { ParamSnapshot(values: values, version: version, morph: morph) }
