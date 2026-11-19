@@ -71,3 +71,14 @@ final class EdgeOpacityTests: XCTestCase {
         XCTAssertTrue(Preset.isIncluded(.particleEdgeOpacity))
     }
 }
+
+/// Particles dry / wet (owner request, 2026-11-19).
+final class ParticleMixTests: XCTestCase {
+    func testAllParticlesByDefaultModulatableAndInPresets() {
+        XCTAssertEqual(ParticleSettings(ParamSnapshot.defaults()).particleMix, 1)
+        XCTAssertEqual(ParticleSettings(ParamSnapshot.defaults(overriding: [.particleMix: 0.2])).particleMix, 0.2)
+        XCTAssertTrue(ParameterRegistry.definition(.particleMix).modulatable)
+        XCTAssertTrue(Preset.isIncluded(.particleMix))
+        XCTAssertTrue(ParamPanel.matches("dry").isEmpty == false || ParamPanel.matches("particles").contains { $0.ids.contains(.particleMix) })
+    }
+}

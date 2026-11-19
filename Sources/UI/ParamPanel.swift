@@ -43,7 +43,7 @@ struct ParamPanel: View {
     /// exactly one (ParamPanelLayoutTests checks it).
     static let sections: [(title: String, ids: [ParamID])] = [
         // Panic controls first, where they're quickest to reach (⌘B, ⌘F, ⌘0).
-        ("Show", [.flickerBlackout, .showFreeze]),
+        ("Show", [.flickerBlackout, .showFreeze, .particleMix]),
         ("Particles", [.particleCount, .particleSize, .particleShape, .particleCubeSpin, .particleOpacity,
                        .particleExposure, .particleFill]),
         ("Image", [.particleBrightness, .particleContrast, .particleSaturation, .particleSampling, .particleThreshold,

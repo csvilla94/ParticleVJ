@@ -365,6 +365,12 @@ fragment float4 tonemapFragment(FullscreenOut in [[stage_in]],
         float mask = maskNoise.sample(s, px / u.outputSize).r;
         lit = mix(lit, src.rgb * u.exposure * u.opacity, mask * src.a);
     }
+    // Particles (dry / wet): blend the whole picture back toward the original video.
+    if (u.particleMix < 1.0) {
+        constexpr sampler s(filter::linear, address::clamp_to_edge);
+        float4 src = image.sample(s, px / u.outputSize, level(0));
+        lit = mix(lit, src.rgb * u.exposure * u.opacity, (1.0 - saturate(u.particleMix)) * src.a);
+    }
     // Flicker: the light level, warming toward a dying-flame orange as it dims, and shadows
     // creeping in from the edges around a drifting light. They close in when it dims.
     if (u.flickerLevel != 1.0 || u.shadowAmount > 0.0) {

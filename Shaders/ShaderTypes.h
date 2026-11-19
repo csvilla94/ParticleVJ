@@ -169,6 +169,11 @@ typedef struct {
     float edgeTrailAmount;     // 0 = off; how strongly the streaks show in the tonemap
     float edgeTrailGain;       // how readily a brightness difference counts as an outline
     float edgeOpacity;         // 0..1 outlines drawn over the whole picture (owner request, 2026-11-12)
+    // Dry / wet (owner request, 2026-11-19): 1 = all particles, 0 = the original video.
+    float particleMix;
+    float _pad10;
+    float _pad11;
+    float _pad12;
 } ParticleUniforms;
 
 

@@ -82,6 +82,7 @@ struct ParticleSettings {
     /// Linear RGB; black = off.
     var background: SIMD3<Float>
     var maskAmount: Float
+    var particleMix: Float
     var maskScale: Float
     var maskSpeed: Float
     var tiltBlur: Float      // px at 1080p
@@ -175,6 +176,7 @@ struct ParticleSettings {
         background = Self.linearColor(hueDegrees: snapshot[.backgroundHue], saturation: snapshot[.backgroundSaturation],
                                       brightness: snapshot[.backgroundBrightness])
         maskAmount = snapshot[.maskAmount]
+        particleMix = snapshot[.particleMix]
         maskScale = snapshot[.maskScale]
         maskSpeed = snapshot[.maskSpeed]
         tiltBlur = snapshot[.tiltBlur]
@@ -378,6 +380,7 @@ final class ParticleSystem {
         u.trailMode = settings.trailMode.rawValue
         u.background = SIMD4(settings.background, 0)
         u.maskAmount = settings.maskAmount
+        u.particleMix = settings.particleMix
         u.maskScale = settings.maskScale
         u.maskSpeed = settings.maskSpeed
         u.tiltOn = settings.tiltBlur > 0 ? 1 : 0
