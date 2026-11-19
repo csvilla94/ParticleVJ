@@ -20,6 +20,8 @@ struct FrameStats: Sendable {
     var syphonName = ""
     var syphonHasClients = false
     var previewVisible = false
+    /// The fullscreen output presented a frame in the last quarter second.
+    var screenOutputPresenting = false
     var droppedFrames = 0
     var resizeError: String?
     var hasVideo = false
@@ -81,6 +83,8 @@ final class RenderLoop {
     let renderer: Renderer
     let perf: PerfMonitor
     let preview: PreviewPresenter
+    /// The fullscreen output on a second screen (idle until its window is open).
+    let screenOutput: PreviewPresenter
     let stats = TryLockBox(FrameStats())
     /// Nil if its buffers couldn't be created; AI depth then reports as failed.
     let depthEstimator: DepthEstimator?
@@ -115,6 +119,7 @@ final class RenderLoop {
         self.video = video
         perf = PerfMonitor(device: renderer.gpu.device, framesInFlight: Self.framesInFlight)
         preview = PreviewPresenter(renderer: renderer, perf: perf)
+        screenOutput = PreviewPresenter(renderer: renderer, perf: nil, name: "screenOutput")
         depthEstimator = try? DepthEstimator(device: renderer.gpu.device)
         personSegmenter = try? PersonSegmenter(device: renderer.gpu.device)
     }
@@ -129,11 +134,13 @@ final class RenderLoop {
         thread = t
         t.start()
         preview.start()
+        screenOutput.start()
     }
 
     func stop() {
         running.set(false)
         preview.stop()
+        screenOutput.stop()
         thread = nil
     }
 
@@ -469,6 +476,7 @@ final class RenderLoop {
                 cmd.commit()
                 // The preview presents on its own thread; this hand-off never blocks.
                 preview.notifyFrameCommitted(output)
+                screenOutput.notifyFrameCommitted(output)
 
                 let now = FrameClock.now()
                 let cpuMs = FrameClock.seconds(ticks: now - cpuStart) * 1000
@@ -524,6 +532,7 @@ final class RenderLoop {
                     s.paletteCycle = paletteCycle
                     shown = s
                     s.tempo = audioMeter.tempoState
+                    s.screenOutputPresenting = screenOutput.isPresenting(now: now)
                     statsLog?.record(s, particles: particleCount, width: output.width, height: output.height,
                                      dropped: dropped)
 
@@ -549,6 +558,7 @@ final class RenderLoop {
                     s.syphonName = syphon.name
                     s.syphonHasClients = syphon.hasClients
                     s.previewVisible = preview.isPresenting(now: now)
+                    s.screenOutputPresenting = screenOutput.isPresenting(now: now)
                     s.droppedFrames = dropped
                     s.resizeError = resizeError
                     s.hasVideo = videoFrame != nil

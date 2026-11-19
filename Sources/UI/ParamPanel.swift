@@ -168,6 +168,7 @@ struct ParamPanel: View {
                         }
                         if section.title == "Output" {
                             SyphonNameField()
+                            FullscreenOutputControls()
                         }
                         if section.title == "Depth (3D)", registry.value(.depthSource) == Float(DepthSourceAI.rawValue) {
                             AIDepthStatus()
@@ -706,5 +707,41 @@ private struct EdgeColorExtras: View {
             }
         }
         .disabled(registry.value(.particleEdge) <= 0 && registry.value(.particleEdgeOpacity) <= 0)
+    }
+}
+
+/// Output box: which screen shows the finished output fullscreen (owner request, 2026-11-19).
+private struct FullscreenOutputControls: View {
+    @EnvironmentObject private var fullscreen: FullscreenOutput
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Fullscreen on")
+                Spacer()
+                Picker("Fullscreen on", selection: Binding<CGDirectDisplayID>(
+                    get: { fullscreen.showing?.id ?? 0 },
+                    set: { id in
+                        if let screen = fullscreen.screens.first(where: { $0.id == id }) {
+                            fullscreen.show(on: screen)
+                        } else {
+                            fullscreen.turnOff()
+                        }
+                    })) {
+                    Text("Off").tag(CGDirectDisplayID(0))
+                    ForEach(fullscreen.screens) { screen in
+                        Text(screen.label).tag(screen.id)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            Text(fullscreen.showing?.isMain == true
+                 ? "Covering the main screen: ⇧⌘F (Show → Fullscreen Output) turns it off."
+                 : "The final output, the same frame Syphon sends. ⇧⌘F turns it on and off.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onAppear { fullscreen.refreshScreens() }
     }
 }

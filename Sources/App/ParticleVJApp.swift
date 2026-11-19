@@ -19,6 +19,7 @@ struct ParticleVJApp: App {
                 .environmentObject(delegate.state.midi)
                 .environmentObject(delegate.state.clips)
                 .environmentObject(delegate.state.windowCapture)
+                .environmentObject(delegate.state.fullscreen)
                 .environmentObject(delegate.state.live)
                 .frame(minWidth: 1100, minHeight: 600)
         }
@@ -41,6 +42,9 @@ struct ParticleVJApp: App {
                     registry.set(.showFreeze, registry.value(.showFreeze) >= 0.5 ? 0 : 1)
                 }
                 .keyboardShortcut("f")
+                // The finished output fullscreen on the chosen (or first other) screen.
+                Button("Fullscreen Output") { delegate.state.fullscreen.toggle() }
+                    .keyboardShortcut("f", modifiers: [.command, .shift])
                 Divider()
                 // Panic key: Blackout and Freeze off, and the safe preset at once.
                 Button("Go to Safe Preset") { delegate.state.presets.goSafe() }

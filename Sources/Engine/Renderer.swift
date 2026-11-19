@@ -253,7 +253,7 @@ final class Renderer {
     /// Draws a finished output frame into the preview drawable, aspect-fit. Called from the
     /// preview thread with the exact texture that frame was rendered into.
     func encodePreview(into commandBuffer: MTLCommandBuffer, drawable: CAMetalDrawable, source: MTLTexture,
-                       slot: Int, perf: PerfMonitor) {
+                       slot: Int, perf: PerfMonitor?) {
         let target = drawable.texture
         let outAspect = Float(source.width) / Float(source.height)
         let viewAspect = Float(target.width) / Float(max(target.height, 1))
@@ -267,7 +267,7 @@ final class Renderer {
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         pass.colorAttachments[0].storeAction = .store
-        perf.attach(.preview, slot: slot, to: pass)
+        perf?.attach(.preview, slot: slot, to: pass)
 
         guard let enc = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         enc.label = "Preview"

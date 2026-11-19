@@ -22,6 +22,8 @@ final class AppState: ObservableObject {
     let midi: MIDIController
     let clips = ClipLibrary()
     let windowCapture = WindowCapture()
+    /// The finished output fullscreen on a chosen screen (owner request, 2026-11-19).
+    let fullscreen = FullscreenOutput()
     /// The YouTube window's page and video tracking, made the first time it's opened (so
     /// YouTube isn't loaded in the background unless it's used).
     private var youtubeController: YouTubeController?
@@ -82,6 +84,7 @@ final class AppState: ObservableObject {
                                   video: videoPlayer.sourceBox, audioRing: audio.ring,
                                   routes: modMatrix.box, midiClock: midi.clock)
             renderLoop = loop
+            fullscreen.attach(loop.screenOutput)
 
             // Stops App Nap and timer throttling while we're live.
             activity = ProcessInfo.processInfo.beginActivity(
@@ -91,6 +94,15 @@ final class AppState: ObservableObject {
             midi.start()
             startLaunchWindowCapture()
             startLaunchYouTube()
+            // `--fullscreen "text"` (scripted tests): the output on the first screen whose name contains it.
+            if let i = CommandLine.arguments.firstIndex(of: "--fullscreen"), i + 1 < CommandLine.arguments.count {
+                let needle = CommandLine.arguments[i + 1].lowercased()
+                if let screen = fullscreen.screens.first(where: { $0.name.lowercased().contains(needle) }) {
+                    fullscreen.show(on: screen)
+                } else {
+                    FileHandle.standardError.write(Data("--fullscreen: no screen matching “\(needle)” among \(fullscreen.screens.map(\.label))\n".utf8))
+                }
+            }
         } catch {
             startupError = String(describing: error)
         }

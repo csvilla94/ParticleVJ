@@ -13,7 +13,9 @@ final class PreviewPresenter {
     let target = TryLockBox(PreviewTarget())
 
     private let renderer: Renderer
-    private let perf: PerfMonitor
+    /// Nil for the fullscreen output (its draw isn't counted as the preview's).
+    private let perf: PerfMonitor?
+    private let name: String
     private let frameReady = DispatchSemaphore(value: 0)
     private let inFlight = DispatchSemaphore(value: RenderLoop.framesInFlight)
     private let running = TryLockBox(false)
@@ -22,16 +24,19 @@ final class PreviewPresenter {
     private let latestFrame = TryLockBox<MTLTexture?>(nil)
     private var thread: Thread?
 
-    init(renderer: Renderer, perf: PerfMonitor) {
+    /// `perf` nil and another `name` make the fullscreen output presenter (owner request,
+    /// 2026-11-19): the same output texture on a second screen, still never re-rendered.
+    init(renderer: Renderer, perf: PerfMonitor?, name: String = "preview") {
         self.renderer = renderer
         self.perf = perf
+        self.name = name
     }
 
     func start() {
         guard thread == nil else { return }
         running.set(true)
         let t = Thread { [weak self] in self?.run() }
-        t.name = "ParticleVJ.preview"
+        t.name = "ParticleVJ.\(name)"
         t.qualityOfService = .userInitiated
         thread = t
         t.start()
@@ -75,7 +80,7 @@ final class PreviewPresenter {
                     inFlight.signal()
                     return
                 }
-                cmd.label = "Preview"
+                cmd.label = name
                 // Same queue as the render thread, so this reads the most recently
                 // committed output frame; Metal orders it against the next frame's writes.
                 renderer.encodePreview(into: cmd, drawable: drawable, source: source, slot: slot, perf: perf)
@@ -84,7 +89,7 @@ final class PreviewPresenter {
                 let perf = self.perf
                 let semaphore = inFlight
                 cmd.addCompletedHandler { buffer in
-                    perf.previewCompleted(buffer, slot: completedSlot)
+                    perf?.previewCompleted(buffer, slot: completedSlot)
                     semaphore.signal()
                 }
                 cmd.commit()

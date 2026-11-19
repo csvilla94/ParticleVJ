@@ -33,7 +33,9 @@ final class PreviewNSView: NSView {
     private var dragMode: CameraNavigator.Mode?
     private var lastDragPoint: CGPoint?
 
-    init(target: TryLockBox<PreviewTarget>) {
+    /// `vsync`: the fullscreen output waits for the screen's refresh (no tearing on a
+    /// projector or TV); the preview never does, so it can't hold anything up.
+    init(target: TryLockBox<PreviewTarget>, vsync: Bool = false) {
         self.target = target
         super.init(frame: .zero)
         metalLayer.device = MTLCreateSystemDefaultDevice()
@@ -41,7 +43,7 @@ final class PreviewNSView: NSView {
         metalLayer.framebufferOnly = true
         metalLayer.maximumDrawableCount = 3
         // Don't let presentation pace or block the render thread.
-        metalLayer.displaySyncEnabled = false
+        metalLayer.displaySyncEnabled = vsync
         metalLayer.allowsNextDrawableTimeout = true
         metalLayer.isOpaque = true
         wantsLayer = true
