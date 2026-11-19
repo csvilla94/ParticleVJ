@@ -105,7 +105,7 @@ struct ModGraphContent: View {
 
     private var toolbar: some View {
         HStack(spacing: 12) {
-            Text("Drag from a band's level or hits, or an LFO, onto a parameter. Drag a cable's pill up or down for depth; click it for more.")
+            Text("Drag from a band's level or hits, or an LFO, onto a parameter. Each cable is a range, From (the slider) → To: drag its pill up or down to move To; click it for more.")
                 .font(.caption).foregroundStyle(.secondary)
                 .lineLimit(2)
             Spacer()
@@ -284,15 +284,17 @@ struct ModGraphContent: View {
             }
 
             ForEach(pills, id: \.route.id) { pill in
-                DepthPill(route: pill.route, selected: pill.route.id == selected)
+                DepthPill(route: pill.route, label: pillLabel(pill.route), selected: pill.route.id == selected)
                     .position(pill.at)
                     .onTapGesture { selected = pill.route.id }
                     .gesture(DragGesture(minimumDistance: 3)
                         .onChanged { v in
-                            if pillDragStart?.id != pill.route.id { pillDragStart = (pill.route.id, pill.route.depth) }
-                            let start = pillDragStart?.depth ?? pill.route.depth
-                            let depth = ((start - Float(v.translation.height) / 200) * 100).rounded() / 100
-                            modMatrix.update(pill.route.id) { $0.depth = depth }
+                            // Up/down moves To (an old-style cable becomes a range).
+                            let to = toNormalized(pill.route)
+                            if pillDragStart?.id != pill.route.id { pillDragStart = (pill.route.id, to) }
+                            let start = pillDragStart?.depth ?? to
+                            let top = ((start - Float(v.translation.height) / 200) * 100).rounded() / 100
+                            modMatrix.update(pill.route.id) { $0.top = min(max(top, 0), 1) }
                             selected = pill.route.id
                         }
                         .onEnded { _ in pillDragStart = nil })
@@ -300,6 +302,21 @@ struct ModGraphContent: View {
         }
         .coordinateSpace(name: "graph")
         .frame(width: width, height: contentHeight, alignment: .topLeading)
+    }
+
+    private func toNormalized(_ route: ModRoute) -> Float {
+        let param = ParameterRegistry.definition(route.target)
+        return param.normalized(route.toValue(base: registry.value(route.target), param: param))
+    }
+
+    /// "0→50%" (From → To as shares of the control's range), "×2" when Intensity is up; old-style
+    /// cables keep "+25%".
+    private func pillLabel(_ route: ModRoute) -> String {
+        let param = ParameterRegistry.definition(route.target)
+        let gain = route.intensity > 1.05 ? String(format: " ×%.1f", route.intensity) : ""
+        guard route.isRange else { return String(format: "%+.0f%%", route.depth * 100) + gain }
+        let from = param.normalized(registry.value(route.target))
+        return String(format: "%.0f→%.0f%%", from * 100, toNormalized(route) * 100) + gain
     }
 
     /// An output port you drag from to wire `source` to a parameter.
@@ -313,7 +330,7 @@ struct ModGraphContent: View {
                 }
                 .onEnded { v in
                     if let target = parameter(at: v.location, width: width) {
-                        let route = ModRoute(source: source, target: target, depth: ModRoute.defaultDepth(for: source))
+                        let route = ModRoute.range(source, target: target, base: registry.value(target))
                         modMatrix.add(route)
                         selected = route.id
                     }
@@ -409,7 +426,9 @@ private struct LiveParamNode: View {
             guard let l = route.source.lfoIndex else { return nil }
             return LFOTrace(shape: LFOShape(rawValue: registry.value(LFOBank.shapeID(l))) ?? .sine,
                             position: live.stats.lfoCyclePositions[l], value: live.stats.lfos[l],
-                            color: ModGraphView.color(route.source), flipped: route.depth < 0, enabled: route.enabled)
+                            color: ModGraphView.color(route.source),
+                            flipped: route.isRange ? route.toValue(base: base, param: param) < base : route.depth < 0,
+                            enabled: route.enabled)
         }
         ParamNode(param: param, live: param.sanitize(base + offset), base: base, highlighted: highlighted,
                   traces: traces, width: width, height: height, remove: remove)
@@ -527,18 +546,19 @@ private struct ParamNode: View {
 /// The route's depth on its cable: drag up/down to change, click to edit.
 private struct DepthPill: View {
     let route: ModRoute
+    let label: String
     let selected: Bool
 
     var body: some View {
-        Text(String(format: "%+.0f%%", route.depth * 100))
+        Text(label)
             .font(.caption.monospacedDigit().weight(.semibold))
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
             .background(Capsule().fill(Color(nsColor: .windowBackgroundColor)))
             .overlay(Capsule().strokeBorder(ModGraphView.color(route.source), lineWidth: selected ? 2.5 : 1.5))
             .opacity(route.enabled ? 1 : 0.5)
-            .help("\(route.source.label) → \(ParameterRegistry.definition(route.target).name). Drag up/down for depth; click to edit.")
-            .accessibilityLabel("\(route.source.label) to \(ParameterRegistry.definition(route.target).name), depth \(Int(route.depth * 100)) percent")
+            .help("\(route.source.label) → \(ParameterRegistry.definition(route.target).name). From → To: where the control rests → where the music takes it. Drag up/down to move To; click for more.")
+            .accessibilityLabel("\(route.source.label) to \(ParameterRegistry.definition(route.target).name), \(label)")
     }
 }
 
@@ -547,6 +567,7 @@ private struct RouteInspector: View {
     let route: ModRoute
     let close: () -> Void
     @EnvironmentObject private var modMatrix: ModMatrix
+    @EnvironmentObject private var registry: ParameterRegistry
 
     private func update(_ change: @escaping (inout ModRoute) -> Void) { modMatrix.update(route.id, change) }
 
@@ -556,12 +577,10 @@ private struct RouteInspector: View {
                 .toggleStyle(.checkbox)
             Text("\(route.source.label) → \(ParameterRegistry.definition(route.target).name)")
                 .fontWeight(.semibold).lineLimit(1)
-            HStack(spacing: 6) {
-                Text("Depth")
-                Slider(value: Binding(get: { route.depth }, set: { v in update { $0.depth = v } }), in: ModRoute.depthRange)
-                    .frame(minWidth: 100)
-                Text(String(format: "%+.0f%%", route.depth * 100)).monospacedDigit().frame(width: 44, alignment: .trailing)
-            }
+            let param = ParameterRegistry.definition(route.target)
+            let base = registry.value(route.target)
+            RouteRangeEditor(route: route, param: param, base: base,
+                             reach: route.reach(base: base, param: param), compact: true)
             Picker("Curve", selection: Binding(get: { route.curve }, set: { v in update { $0.curve = v } })) {
                 ForEach(ModCurve.allCases, id: \.self) { Text($0.label).tag($0) }
             }

@@ -177,3 +177,85 @@ final class ModRouteReachTests: XCTestCase {
         XCTAssertTrue(back.relative)
     }
 }
+
+/// Ranges (owner request, 2026-11-19): From (the slider) → To, either way, × Intensity.
+final class ModRangeTests: XCTestCase {
+    private func low(_ v: Float) -> ModInputs {
+        var b = AudioBands()
+        b.level.x = v
+        return ModInputs(bands: b)
+    }
+
+    private func run(_ route: ModRoute, base: Float, _ inputs: ModInputs) -> Float {
+        let m = Modulator()
+        m.setRoutes([route])
+        return m.apply(to: ParamSnapshot.defaults(overriding: [.depthAmount: base]), inputs: inputs, dt: 1 / 60)[.depthAmount]
+    }
+
+    func testMusicMovesFromTheSliderToTo() {
+        // Depth Amount spans 0…1: 0 % → 50 %.
+        let r = ModRoute(source: .lowLevel, target: .depthAmount, smoothing: 0, top: 0.5)
+        XCTAssertEqual(run(r, base: 0, low(0)), 0, accuracy: 1e-5, "quiet: rests at From")
+        XCTAssertEqual(run(r, base: 0, low(0.5)), 0.25, accuracy: 1e-5)
+        XCTAssertEqual(run(r, base: 0, low(1)), 0.5, accuracy: 1e-5, "full: reaches To")
+    }
+
+    func testToBelowFromRunsTheOtherWay() {
+        // 50 % → 0 %.
+        let r = ModRoute(source: .lowLevel, target: .depthAmount, smoothing: 0, top: 0)
+        XCTAssertEqual(run(r, base: 0.5, low(0)), 0.5, accuracy: 1e-5)
+        XCTAssertEqual(run(r, base: 0.5, low(1)), 0, accuracy: 1e-5)
+    }
+
+    func testRaisingToRaisesTheMax() {
+        var r = ModRoute(source: .lowLevel, target: .depthAmount, smoothing: 0, top: 0.5)
+        let before = run(r, base: 0, low(0.5))
+        r.top = 0.8
+        XCTAssertEqual(run(r, base: 0, low(1)), 0.8, accuracy: 1e-5)
+        XCTAssertGreaterThan(run(r, base: 0, low(0.5)), before)
+    }
+
+    func testIntensityMultipliesButStopsAtTo() {
+        let r = ModRoute(source: .lowLevel, target: .depthAmount, smoothing: 0, top: 0.5, intensity: 2)
+        XCTAssertEqual(run(r, base: 0, low(0.25)), 0.25, accuracy: 1e-5, "0.25 × 2 = halfway")
+        XCTAssertEqual(run(r, base: 0, low(0.9)), 0.5, accuracy: 1e-5, "never past To")
+    }
+
+    func testLFOGoesFromFromAtItsLowToToAtItsHigh() {
+        let r = ModRoute(source: .lfo1, target: .depthAmount, smoothing: 0, top: 0.4)
+        var lfo = ModInputs()
+        lfo.lfos.x = -1
+        XCTAssertEqual(run(r, base: 0.1, lfo), 0.1, accuracy: 1e-5)
+        lfo.lfos.x = 1
+        XCTAssertEqual(run(r, base: 0.1, lfo), 0.4, accuracy: 1e-5)
+        lfo.lfos.x = 0
+        XCTAssertEqual(run(r, base: 0.1, lfo), 0.25, accuracy: 1e-5)
+    }
+
+    func testReachIsFromToTo() {
+        let p = ParameterRegistry.definition(.depthAmount)
+        let r = ModRoute(source: .lowLevel, target: .depthAmount, top: 0.2)
+        XCTAssertEqual(r.reach(base: 0.6, param: p), 0.2...0.6)
+        XCTAssertEqual(r.toValue(base: 0.6, param: p), 0.2, accuracy: 1e-6)
+    }
+
+    func testNewRoutesAreRangesAQuarterUpOrDownNearTheTop() {
+        let up = ModRoute.range(.lowLevel, target: .depthAmount, base: 0.2)
+        XCTAssertEqual(up.top ?? -1, 0.45, accuracy: 1e-5)
+        let down = ModRoute.range(.lowLevel, target: .depthAmount, base: 0.9)
+        XCTAssertEqual(down.top ?? -1, 0.65, accuracy: 1e-5)
+    }
+
+    func testRangesSaveAndOldRoutesStayOldStyle() throws {
+        let r = ModRoute(source: .lowHit, target: .depthAmount, top: 0.3, intensity: 2.5)
+        let back = try JSONDecoder().decode(ModRoute.self, from: JSONEncoder().encode(r))
+        XCTAssertEqual(back, r)
+        let old = #"{"source":"lowLevel","target":"depth.amount","depth":0.45}"#
+        let legacy = try JSONDecoder().decode(ModRoute.self, from: Data(old.utf8))
+        XCTAssertNil(legacy.top)
+        XCTAssertEqual(legacy.intensity, 1)
+        // Unchanged meaning: +45 % of the range from the slider.
+        XCTAssertEqual(run(ModRoute(source: .lowLevel, target: .depthAmount, depth: 0.45, smoothing: 0), base: 0, low(1)),
+                       0.45, accuracy: 1e-5)
+    }
+}

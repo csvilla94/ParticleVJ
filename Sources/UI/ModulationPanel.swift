@@ -6,6 +6,7 @@ import SwiftUI
 /// slider's right-click menu and from cables in the node view.
 struct ModulationPanel: View {
     @EnvironmentObject private var modMatrix: ModMatrix
+    @EnvironmentObject private var registry: ParameterRegistry
 
     /// Sources with at least one route, in a fixed order (audio, then LFOs).
     private var activeSources: [ModSource] {
@@ -20,12 +21,12 @@ struct ModulationPanel: View {
                 Menu {
                     Section("Audio") {
                         ForEach(ModSource.audioSources, id: \.self) { source in
-                            Button(source.label) { modMatrix.add(Self.newRoute(source)) }
+                            Button(source.label) { modMatrix.add(Self.newRoute(source, registry: registry)) }
                         }
                     }
                     Section("LFOs") {
                         ForEach(ModSource.lfoSources, id: \.self) { source in
-                            Button(source.label) { modMatrix.add(Self.newRoute(source)) }
+                            Button(source.label) { modMatrix.add(Self.newRoute(source, registry: registry)) }
                         }
                     }
                 } label: {
@@ -53,9 +54,9 @@ struct ModulationPanel: View {
         }
     }
 
-    static func newRoute(_ source: ModSource, target: ParamID? = nil) -> ModRoute {
-        ModRoute(source: source, target: target ?? defaultTarget(for: source),
-                 depth: ModRoute.defaultDepth(for: source), smoothing: source.isBipolar ? 0 : 0.05)
+    static func newRoute(_ source: ModSource, target: ParamID? = nil, registry: ParameterRegistry) -> ModRoute {
+        let id = target ?? defaultTarget(for: source)
+        return ModRoute.range(source, target: id, base: registry.value(id))
     }
 
     /// A starting target that reads well for each source: hits punch the depth, levels move
@@ -81,6 +82,7 @@ struct ModulationPanel: View {
 private struct SourceCard: View {
     let source: ModSource
     @EnvironmentObject private var modMatrix: ModMatrix
+    @EnvironmentObject private var registry: ParameterRegistry
 
     private var routes: [ModRoute] { modMatrix.routes.filter { $0.source == source } }
 
@@ -96,7 +98,7 @@ private struct SourceCard: View {
                         if !params.isEmpty {
                             Section(group.title) {
                                 ForEach(params) { p in
-                                    Button(p.name) { modMatrix.add(ModulationPanel.newRoute(source, target: p.id)) }
+                                    Button(p.name) { modMatrix.add(ModulationPanel.newRoute(source, target: p.id, registry: registry)) }
                                 }
                             }
                         }
@@ -175,22 +177,11 @@ private struct TargetRow: View {
                 .accessibilityLabel("Remove \(param.name)")
             }
 
-            HStack(spacing: 6) {
-                Slider(value: Binding(get: { route.depth }, set: { v in update { $0.depth = v } }),
-                       in: ModRoute.depthRange)
-                    .help("How far it can move the control: right pushes up, left pushes down")
-                Text(amountText).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    .frame(minWidth: 62, alignment: .trailing)
-            }
-
-            // Where the control can go: the full range, the slider (white tick), the reach
-            // (colored band) and where it is now (dot).
+            // The range: From (the control's own slider, where it rests) → To (where the
+            // music takes it), the colored band, and where it is now (dot).
             let base = registry.value(route.target)
             let reach = route.reach(base: base, param: param)
-            RouteRangeBar(param: param, base: base, reach: reach, color: ModGraphView.color(route.source))
-                .frame(height: 10)
-            Text(reachText(base: base, reach: reach))
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            RouteRangeEditor(route: route, param: param, base: base, reach: reach)
 
             HStack(spacing: 6) {
                 Picker("Curve", selection: Binding(get: { route.curve }, set: { v in update { $0.curve = v } })) {
@@ -199,13 +190,6 @@ private struct TargetRow: View {
                 .labelsHidden()
                 .fixedSize()
                 .help("Lin: as is. Exp: only strong signals move it. Log: small signals already move it. S: eases both ends.")
-                Picker("Amount", selection: Binding(get: { route.relative }, set: { v in update { $0.relative = v } })) {
-                    Text("Fixed").tag(false)
-                    Text("× Value").tag(true)
-                }
-                .labelsHidden()
-                .fixedSize()
-                .help("Fixed: moves by a set share of the control's whole range. × Value: moves by a share of where the slider sits, so raising the slider widens the range.")
                 Spacer()
             }
             HStack(spacing: 6) {
@@ -219,32 +203,6 @@ private struct TargetRow: View {
         .opacity(route.enabled ? 1 : 0.55)
     }
 
-    /// The slider's amount: "+25 % of range" (Fixed) or "× 1.25" (× Value; LFOs "× 0.75–1.25").
-    private var amountText: String {
-        if route.relative {
-            let d = route.depth
-            return route.source.isBipolar
-                ? String(format: "× %.2f–%.2f", max(0, 1 - abs(d)), 1 + abs(d))
-                : String(format: "× %.2f", max(0, 1 + d))
-        }
-        return String(format: "%@%.0f%% of range", route.source.isBipolar ? "±" : (route.depth < 0 ? "−" : "+"),
-                      abs(route.depth) * 100)
-    }
-
-    /// "0.30 → 0.55" (audio: from the slider toward the far end) or "0.25 ↔ 0.35" (LFO).
-    private func reachText(base: Float, reach: ClosedRange<Float>) -> String {
-        if route.source.isBipolar {
-            return "\(format(reach.lowerBound)) ↔ \(format(reach.upperBound))"
-        }
-        let far = route.depth >= 0 ? reach.upperBound : reach.lowerBound
-        return "\(format(base)) → \(format(far))"
-    }
-
-    private func format(_ v: Float) -> String {
-        let span = param.range.upperBound - param.range.lowerBound
-        let unit = param.unit.rawValue
-        return (span >= 20 ? String(format: "%.0f", v) : String(format: "%.2f", v)) + (unit.isEmpty ? "" : " \(unit)")
-    }
 }
 
 /// An LFO's Shape, beat Sync, and Rate or division. They belong to the LFO, so every target
@@ -374,5 +332,111 @@ private struct LiveRouteDot: View {
         Circle().fill(color).overlay(Circle().strokeBorder(Color.black.opacity(0.4)))
             .frame(width: 8, height: 8)
             .offset(x: CGFloat(param.normalized(now)) * width - 4)
+    }
+}
+
+/// A route's range, editable: From (the control's own slider), To, Swap, Intensity, and the
+/// bar showing the band it moves through. Shared by the panel and the node view.
+struct RouteRangeEditor: View {
+    let route: ModRoute
+    let param: Parameter
+    let base: Float
+    let reach: ClosedRange<Float>
+    var compact = false
+    @EnvironmentObject private var modMatrix: ModMatrix
+    @EnvironmentObject private var registry: ParameterRegistry
+
+    private var span: Float { param.range.upperBound - param.range.lowerBound }
+    private func value(_ n: Float) -> Float { param.range.lowerBound + n * span }
+    private var from: Float { param.normalized(base) }
+    private var to: Float { param.normalized(route.toValue(base: base, param: param)) }
+
+    /// Moving To makes an old-style route a range (From stays the slider).
+    private func setTo(_ n: Float) {
+        modMatrix.update(route.id) { $0.top = (n * 100).rounded() / 100 }
+    }
+
+    /// From is the control itself: moving it moves the slider on the right too (undoable).
+    private func setFrom(_ n: Float) { registry.set(route.target, value((n * 100).rounded() / 100)) }
+
+    /// 50 % → 0 % becomes 0 % → 50 %: the slider takes To's value and To takes the slider's.
+    private func swap() {
+        let (f, t) = (from, to)
+        modMatrix.update(route.id) { $0.top = f }
+        registry.set(route.target, value(t))
+    }
+
+    var body: some View {
+        let color = ModGraphView.color(route.source)
+        if compact {
+            HStack(spacing: 8) {
+                endSlider("From", from, setFrom, width: 90)
+                swapButton
+                endSlider("To", to, setTo, width: 90)
+                intensitySlider(width: 70)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                endSlider("From", from, setFrom, width: nil)
+                    .help("Where it rests when the music is quiet. This is the control's own slider.")
+                endSlider("To", to, setTo, width: nil)
+                    .help("Where the music takes it at full. Lower than From makes the music push it down.")
+                RouteRangeBar(param: param, base: base, reach: reach, color: color)
+                    .frame(height: 10)
+                HStack(spacing: 6) {
+                    Text(summary).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Spacer()
+                    swapButton
+                }
+                intensitySlider(width: nil)
+            }
+        }
+    }
+
+    private var swapButton: some View {
+        Button(action: swap) { Image(systemName: "arrow.left.arrow.right") }
+            .buttonStyle(.borderless)
+            .help("Turn the range around (\(pct(from)) → \(pct(to)) becomes \(pct(to)) → \(pct(from)))")
+            .accessibilityLabel("Swap From and To")
+    }
+
+    private func endSlider(_ label: String, _ n: Float, _ set: @escaping (Float) -> Void, width: CGFloat?) -> some View {
+        HStack(spacing: 6) {
+            Text(label).font(.caption).foregroundStyle(.secondary).frame(width: 34, alignment: .leading)
+            Slider(value: Binding(get: { Double(n) }, set: { set(Float($0)) }), in: 0...1)
+                .frame(width: width)
+            Text(pct(n)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                .frame(width: 36, alignment: .trailing)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(label) \(pct(n))")
+    }
+
+    private func intensitySlider(width: CGFloat?) -> some View {
+        HStack(spacing: 6) {
+            Text("Intensity").font(.caption).foregroundStyle(.secondary)
+            Slider(value: Binding(get: { Double(route.intensity) },
+                                  set: { v in modMatrix.update(route.id) { $0.intensity = (Float(v) * 10).rounded() / 10 } }),
+                   in: Double(ModRoute.intensityRange.lowerBound)...Double(ModRoute.intensityRange.upperBound))
+                .frame(width: width)
+            Text(String(format: "×%.1f", route.intensity)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                .frame(width: 34, alignment: .trailing)
+        }
+        .help("Multiplies the music before it's mapped onto the range, so quieter parts already reach To. The range never goes past To.")
+    }
+
+    /// "0 % → 50 %  (0.00 → 0.60)", or for an old-style LFO "±10 % around 30 %".
+    private var summary: String {
+        if !route.isRange, route.source.isBipolar {
+            return "\(pct(param.normalized(reach.lowerBound))) ↔ \(pct(param.normalized(reach.upperBound)))  (old style)"
+        }
+        return "\(pct(from)) → \(pct(to))  (\(format(base)) → \(format(route.toValue(base: base, param: param))))"
+    }
+
+    private func pct(_ n: Float) -> String { String(format: "%.0f%%", n * 100) }
+
+    private func format(_ v: Float) -> String {
+        let unit = param.unit.rawValue
+        return (span >= 20 ? String(format: "%.0f", v) : String(format: "%.2f", v)) + (unit.isEmpty ? "" : " \(unit)")
     }
 }

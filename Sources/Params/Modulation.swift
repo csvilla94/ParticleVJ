@@ -82,9 +82,16 @@ enum ModCurve: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// One modulation route: `source` moves `target` by up to `depth` × the parameter's full
-/// range (Fixed) or × its current value (Relative, "× Value"); negative pushes it down.
-/// Shaped by `curve` and eased over `smoothing` seconds.
+/// One modulation route, thought of as a range (owner request, 2026-11-19: "I like to think of
+/// things as ranges, 0 → 50 %… or the opposite way, 50 % → 0 %… with the ability to multiply").
+/// From is the control's own slider (where it rests when the music is quiet); To is `top`, a
+/// share of the control's whole range. The music (or an LFO, low to high) moves the control
+/// from From toward To; To below From turns it around. `intensity` multiplies the signal
+/// first, so quieter music already reaches To. Shaped by `curve`, eased over `smoothing`.
+///
+/// Routes saved before ranges (no `top`) keep their old meaning: `depth` × the full range
+/// (Fixed) or × the slider's value (`relative`), both ways around the slider for LFOs. Setting
+/// a To on one turns it into a range.
 struct ModRoute: Identifiable, Codable, Hashable, Sendable {
     var id = UUID()
     var source: ModSource
@@ -96,9 +103,14 @@ struct ModRoute: Identifiable, Codable, Hashable, Sendable {
     /// × Value (owner request, 2026-11-12): the reach scales with where the slider sits, so
     /// raising the slider widens the range in proportion. Off (Fixed) for routes saved before.
     var relative = false
+    /// To: where the range ends, 0…1 of the control's range. nil for routes saved before ranges.
+    var top: Float?
+    /// × the signal before it's mapped onto the range (1 = as is); the result stops at To.
+    var intensity: Float = 1
 
     init(id: UUID = UUID(), source: ModSource, target: ParamID, depth: Float = 0.25, curve: ModCurve = .linear,
-         smoothing: Float = 0.05, enabled: Bool = true, relative: Bool = false) {
+         smoothing: Float = 0.05, enabled: Bool = true, relative: Bool = false, top: Float? = nil,
+         intensity: Float = 1) {
         self.id = id
         self.source = source
         self.target = target
@@ -107,7 +119,23 @@ struct ModRoute: Identifiable, Codable, Hashable, Sendable {
         self.smoothing = smoothing
         self.enabled = enabled
         self.relative = relative
+        self.top = top
+        self.intensity = intensity
     }
+
+    /// A new route as a range: from the slider's value (`base`) a quarter of the control's
+    /// range up (audio) or a tenth (LFOs, which never rest), or down when the slider is near
+    /// the top.
+    static func range(_ source: ModSource, target: ParamID, base: Float, smoothing: Float? = nil) -> ModRoute {
+        let param = ParameterRegistry.definition(target)
+        let from = param.normalized(base)
+        let step: Float = source.isBipolar ? 0.1 : 0.25
+        let to = from + step <= 1 ? from + step : max(from - step, 0)
+        return ModRoute(source: source, target: target, depth: to - from, curve: .linear,
+                        smoothing: smoothing ?? (source.isBipolar ? 0 : 0.05), top: to)
+    }
+
+    var isRange: Bool { top != nil }
 
     /// Routes and presets saved before `relative` existed still load (as Fixed).
     init(from decoder: Decoder) throws {
@@ -120,24 +148,45 @@ struct ModRoute: Identifiable, Codable, Hashable, Sendable {
         smoothing = try c.decodeIfPresent(Float.self, forKey: .smoothing) ?? 0.05
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         relative = try c.decodeIfPresent(Bool.self, forKey: .relative) ?? false
+        top = try c.decodeIfPresent(Float.self, forKey: .top)
+        intensity = try c.decodeIfPresent(Float.self, forKey: .intensity) ?? 1
     }
 
-    /// The most this route moves the target from `base`, in the target's units.
+    /// The most this route moves the target from `base`, in the target's units (old-style
+    /// routes; a range moves it by To − From).
     func amount(base: Float, span: Float) -> Float {
-        depth * (relative ? abs(base) : span)
+        return depth * (relative ? abs(base) : span)
     }
 
-    /// Everywhere this route can take the target from `base` (clamped to its range): one way
-    /// for audio sources, both ways around `base` for LFOs.
+    /// To in the control's units: the range's end, or for an old-style route its far end.
+    func toValue(base: Float, param: Parameter) -> Float {
+        let r = param.range
+        let span = r.upperBound - r.lowerBound
+        if let top { return r.lowerBound + min(max(top, 0), 1) * span }
+        let a = depth * (relative ? abs(base) : span)
+        return min(max(base + (source.isBipolar ? abs(a) : a), r.lowerBound), r.upperBound)
+    }
+
+    /// Everywhere this route can take the target from `base` (clamped to its range): From…To
+    /// for a range; for old-style routes one way for audio, both ways around `base` for LFOs.
     func reach(base: Float, param: Parameter) -> ClosedRange<Float> {
         let r = param.range
-        let a = amount(base: base, span: r.upperBound - r.lowerBound)
-        let lo = source.isBipolar ? base - abs(a) : min(base, base + a)
-        let hi = source.isBipolar ? base + abs(a) : max(base, base + a)
-        return min(max(lo, r.lowerBound), r.upperBound)...min(max(hi, r.lowerBound), r.upperBound)
+        let clampedBase = min(max(base, r.lowerBound), r.upperBound)
+        let to = toValue(base: base, param: param)
+        if isRange || !source.isBipolar { return min(clampedBase, to)...max(clampedBase, to) }
+        let a = abs(amount(base: base, span: r.upperBound - r.lowerBound))
+        return min(max(base - a, r.lowerBound), r.upperBound)...min(max(base + a, r.lowerBound), r.upperBound)
+    }
+
+    /// The signal 0…1 after Intensity, for a range (an LFO's −1…1 becomes 0…1: low = From,
+    /// high = To).
+    static func rangeSignal(_ x: Float, curve: ModCurve, intensity: Float) -> Float {
+        let unit = min(max(x, 0), 1)
+        return min(curve.apply(unit) * max(intensity, 0), 1)
     }
 
     static let depthRange: ClosedRange<Float> = -1...1
+    static let intensityRange: ClosedRange<Float> = 1...8
 
     /// A new route's starting depth: audio pushes +25 %; an LFO swings ±5 % (it never stops).
     static func defaultDepth(for source: ModSource) -> Float { source.isBipolar ? 0.05 : 0.25 }
@@ -176,6 +225,8 @@ final class ModMatrix: ObservableObject {
         change(&next[i])
         next[i].depth = min(max(next[i].depth, ModRoute.depthRange.lowerBound), ModRoute.depthRange.upperBound)
         next[i].smoothing = min(max(next[i].smoothing, 0), ModRoute.smoothingRange.upperBound)
+        next[i].intensity = min(max(next[i].intensity, ModRoute.intensityRange.lowerBound), ModRoute.intensityRange.upperBound)
+        if let top = next[i].top { next[i].top = min(max(top, 0), 1) }
         set(next)
     }
 
@@ -198,6 +249,7 @@ final class Modulator {
     private var routes: [ModRoute] = []
     private var targetIndex: [Int] = []
     private var span: [Float] = []
+    private var lower: [Float] = []
     private var smoothed: [Float] = []
     /// Offset per parameter index this frame, in the parameter's units (empty: no routes).
     private(set) var offsets: [Float] = []
@@ -218,6 +270,7 @@ final class Modulator {
             let r = ParameterRegistry.definition($0.target).range
             return r.upperBound - r.lowerBound
         }
+        lower = new.map { ParameterRegistry.definition($0.target).range.lowerBound }
         smoothed = new.map { previous[$0.id] ?? 0 }
         offsets = new.isEmpty ? [] : [Float](repeating: 0, count: ParameterRegistry.definitions.count)
     }
@@ -232,11 +285,22 @@ final class Modulator {
         guard !routes.isEmpty else { return base }
         for i in offsets.indices { offsets[i] = 0 }
         for (i, route) in routes.enumerated() {
-            // Curves shape the magnitude; a bipolar (LFO) source keeps its sign.
             let x = route.source.value(inputs)
-            let shaped = route.curve.apply(abs(x)) * (x < 0 ? -1 : 1)
-            let reach = route.relative ? abs(base.value(at: targetIndex[i])) : span[i]
-            let target = route.enabled ? shaped * route.depth * reach : 0
+            let target: Float
+            if !route.enabled {
+                target = 0
+            } else if let top = route.top {
+                // A range: From (the slider) toward To, by the signal × Intensity.
+                let unit = route.source.isBipolar ? (x + 1) / 2 : x
+                let s = ModRoute.rangeSignal(unit, curve: route.curve, intensity: route.intensity)
+                let to = lower[i] + min(max(top, 0), 1) * span[i]
+                target = s * (to - base.value(at: targetIndex[i]))
+            } else {
+                // Old-style: curves shape the magnitude; a bipolar (LFO) source keeps its sign.
+                let shaped = min(route.curve.apply(abs(x)) * max(route.intensity, 0), 1) * (x < 0 ? -1 : 1)
+                let reach = route.relative ? abs(base.value(at: targetIndex[i])) : span[i]
+                target = shaped * route.depth * reach
+            }
             let tau = route.smoothing
             smoothed[i] += (target - smoothed[i]) * (tau > 0.001 ? 1 - exp(-dt / tau) : 1)
             offsets[targetIndex[i]] += smoothed[i]

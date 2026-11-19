@@ -214,12 +214,12 @@ struct ParamPanel: View {
         modMatrix.routes.contains { $0.target == id && $0.enabled }
     }
 
-    /// Right-click → Modulate with → a source: adds a route at +25 % of the range.
+    /// Right-click → Modulate with → a source: adds a range from the slider a quarter of the way up.
     @ViewBuilder private func modulateMenu(_ param: Parameter) -> some View {
         Menu("Modulate with") {
             ForEach(ModSource.allCases, id: \.self) { source in
                 Button(source.label) {
-                    modMatrix.add(ModRoute(source: source, target: param.id, depth: ModRoute.defaultDepth(for: source)))
+                    modMatrix.add(ModRoute.range(source, target: param.id, base: registry.value(param.id)))
                 }
             }
         }
