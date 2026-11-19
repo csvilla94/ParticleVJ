@@ -19,6 +19,7 @@ enum ParamID: String, CaseIterable, Codable, Sendable {
     case particleFidelity = "particles.fidelity"
     case particleDisplacement = "particles.displacement"
     case particleMix = "particles.mix"
+    case particleDelay = "particles.delay"
     case particleEdgeTrails = "particles.edgeTrails"
     case particleEdgeTrailLength = "particles.edgeTrailLength"
     case particleEdgeTrailSensitivity = "particles.edgeTrailSensitivity"
@@ -356,6 +357,10 @@ extension Parameter {
         // Dry / wet (owner request, 2026-11-19): 0 = the original video, 1 = all particles.
         // Modulate it (an LFO, Low level) to fade between the picture and its particles.
         Parameter(.particleMix, name: "Particles", range: 0...1, default: 1, modulatable: true),
+        // Delay (owner request, 2026-11-19): the particles show the picture from up to 4 s ago,
+        // while the live picture (Particles below 1) stays current. Modulating it scrubs time.
+        Parameter(.particleDelay, name: "Delay", range: 0...Float(SourceHistory.maxSeconds), default: 0, unit: .seconds,
+                  modulatable: true),
         // Edge trails (owner request, 2026-11-12): moving outlines leave fading streaks.
         Parameter(.particleEdgeTrails, name: "Edge trails", range: 0...1, default: 0, modulatable: true),
         Parameter(.particleEdgeTrailLength, name: "Edge trail length", range: 0.85...0.995, default: 0.95,

@@ -49,7 +49,7 @@ struct ParamPanel: View {
         ("Image", [.particleBrightness, .particleContrast, .particleSaturation, .particleSampling, .particleThreshold,
                    .particleSoftness, .particleEdge, .particleEdgeStrength, .particleEdgeOpacity, .particleEdgeColor,
                    .particleEdgeHue, .particleEdgeSaturation, .particleEdgeBrightness]),
-        ("Motion", [.particleFidelity, .particleDisplacement, .particleEdgeTrails, .particleEdgeTrailLength,
+        ("Motion", [.particleFidelity, .particleDisplacement, .particleDelay, .particleEdgeTrails, .particleEdgeTrailLength,
                     .particleEdgeTrailSensitivity]),
         ("Living cloud", [.cloudEnabled, .cloudLife, .cloudVariance, .cloudFade, .cloudTurbulence,
                           .cloudTurbulenceSize, .cloudTurbulenceSpeed]),

@@ -48,6 +48,7 @@ final class Renderer {
     private let bloom: BloomPass
     private let trails: TrailsPass
     private let edgeTrails: TrailsPass
+    private let history: SourceHistory
     private let postPrep: PostPrepPass
     /// What the source texture (and its mips) currently hold, so an unchanged picture isn't
     /// redrawn: a 30 fps clip at 60 fps output repeats every other frame, a still never changes.
@@ -67,6 +68,7 @@ final class Renderer {
         person = try DepthPass(device: device, library: gpu.library, pass: .person, label: "Person mask")
         bloom = try BloomPass(device: device, library: gpu.library)
         trails = try TrailsPass(device: device, library: gpu.library)
+        history = SourceHistory(device: device)
         edgeTrails = try TrailsPass(device: device, library: gpu.library, kernel: "edgeTrailsUpdate",
                                     pass: .edgeTrails, label: "Edge trails")
         postPrep = try PostPrepPass(device: device, library: gpu.library)
@@ -165,6 +167,15 @@ final class Renderer {
             sourceState = video.map { ($0, t.source, u.fillMode, u.testPattern) }
         }
 
+        // Delay: the particles take their picture from a moment ago (the dry picture stays live).
+        var particleSource = t.sourceLinear
+        var sourceLodOffset: Float = 0
+        if let past = history.update(into: commandBuffer, source: t.source, delay: particleSettings.delay,
+                                     time: Double(u.time)) {
+            particleSource = past.texture
+            sourceLodOffset = Float(past.level)
+        }
+
         let outputSize = SIMD2(Float(t.output.width), Float(t.output.height))
         // Fill crops the source to the frame, so homes cover the whole frame.
         let homeRect = u.hasVideo != 0 && u.fillMode == 0
@@ -184,9 +195,10 @@ final class Renderer {
         }
         let (particleUniforms, grid) = particles.prepare(slot: slot, settings: particleSettings, homeRect: homeRect,
                                                          outputSize: outputSize, time: u.time, dt: dt,
-                                                         aiDepth: depthMap != nil, personMask: personMask != nil)
+                                                         aiDepth: depthMap != nil, personMask: personMask != nil,
+                                                         sourceLodOffset: sourceLodOffset)
         particles.encodeSimulation(into: commandBuffer, slot: slot, grid: grid, homeRect: homeRect,
-                                   source: t.sourceLinear, depthMap: depthMap, personMask: personMask, perf: perf)
+                                   source: particleSource, depthMap: depthMap, personMask: personMask, perf: perf)
         particles.encodeDraw(into: commandBuffer, slot: slot, grid: grid, shape: particleSettings.shape, target: t.hdr, depthMap: depthMap, perf: perf)
         if particleSettings.tiltBlur > 0 || particleSettings.maskAmount > 0 {
             postPrep.encode(into: commandBuffer, slot: slot, hdr: t.hdr, uniforms: particleUniforms,
@@ -248,7 +260,7 @@ final class Renderer {
     }
 
     /// A new clip: trails start over instead of smearing the old one into it. Render thread only.
-    func resetTrails() { trails.reset(); edgeTrails.reset() }
+    func resetTrails() { trails.reset(); edgeTrails.reset(); history.reset() }
 
     /// Draws a finished output frame into the preview drawable, aspect-fit. Called from the
     /// preview thread with the exact texture that frame was rendered into.

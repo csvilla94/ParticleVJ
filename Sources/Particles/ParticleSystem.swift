@@ -83,6 +83,7 @@ struct ParticleSettings {
     var background: SIMD3<Float>
     var maskAmount: Float
     var particleMix: Float
+    var delay: Float
     var maskScale: Float
     var maskSpeed: Float
     var tiltBlur: Float      // px at 1080p
@@ -177,6 +178,7 @@ struct ParticleSettings {
                                       brightness: snapshot[.backgroundBrightness])
         maskAmount = snapshot[.maskAmount]
         particleMix = snapshot[.particleMix]
+        delay = snapshot[.particleDelay]
         maskScale = snapshot[.maskScale]
         maskSpeed = snapshot[.maskSpeed]
         tiltBlur = snapshot[.tiltBlur]
@@ -303,7 +305,7 @@ final class ParticleSystem {
     /// Writes this frame's uniforms. Returns them so the tonemap pass can share the buffer.
     func prepare(slot: Int, settings: ParticleSettings, homeRect: HomeRect, outputSize: SIMD2<Float>,
                  time: Float, dt: Float, aiDepth: Bool = false,
-                 personMask: Bool = false) -> (uniforms: MTLBuffer, grid: ParticleGrid) {
+                 personMask: Bool = false, sourceLodOffset: Float = 0) -> (uniforms: MTLBuffer, grid: ParticleGrid) {
         let rectPx = SIMD2(homeRect.width * outputSize.x, homeRect.height * outputSize.y)
         let grid = ParticleGrid(maxCount: min(settings.requestedCount, Self.maxParticles),
                                 aspect: Double(rectPx.x / max(rectPx.y, 1)))
@@ -329,7 +331,8 @@ final class ParticleSystem {
         // Sampling 1 averages about one particle cell; each step down doubles the area
         // averaged, up to 32× coarser at 0.
         let cellPx = rectPx.x / Float(grid.columns)
-        u.sampleLod = max(0, log2(max(cellPx, 1))) + (1 - settings.sampling) * 5
+        // A delayed picture is stored smaller (SourceHistory): fewer levels to step down.
+        u.sampleLod = max(0, log2(max(cellPx, 1)) - sourceLodOffset) + (1 - settings.sampling) * 5
         u.pointSize = min(64, max(1, settings.size * outputSize.y / 1080))
         // Keep total light equal to the source: each particle's cell area over its sprite's
         // integrated weight ((1 - r²)² over a disc integrates to πR²/3; a flat square is size²).
