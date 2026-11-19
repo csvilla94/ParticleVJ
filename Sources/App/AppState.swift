@@ -99,7 +99,7 @@ final class AppState: ObservableObject {
                 let needle = CommandLine.arguments[i + 1].lowercased()
                 if let screen = fullscreen.screens.first(where: { $0.name.lowercased().contains(needle) }) {
                     fullscreen.show(on: screen)
-                    FileHandle.standardError.write(Data("--fullscreen: on \(screen.label), screen held: \(fullscreen.isScreenCaptured)\n".utf8))
+                    FileHandle.standardError.write(Data("--fullscreen: on \(screen.label)\n".utf8))
                 } else {
                     FileHandle.standardError.write(Data("--fullscreen: no screen matching “\(needle)” among \(fullscreen.screens.map(\.label))\n".utf8))
                 }

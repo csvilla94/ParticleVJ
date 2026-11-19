@@ -28,9 +28,6 @@ final class FullscreenOutput: ObservableObject {
 
     private var presenter: PreviewPresenter?
     private var window: NSWindow?
-    /// The screen ParticleVJ has exclusive use of while showing on it (owner request,
-    /// 2026-11-19: Mission Control mustn't touch the output). Never the main screen.
-    private var captured: CGDirectDisplayID?
     /// On until turned off: an unplugged screen brings the window back when it returns.
     private var wantsOn = false
     private var observer: NSObjectProtocol?
@@ -81,7 +78,12 @@ final class FullscreenOutput: ObservableObject {
         let window = NSWindow(contentRect: nsScreen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.setFrame(nsScreen.frame, display: false)
         // Above that screen's menu bar and Dock; clicks pass through to whatever is behind.
-        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 1)
+        // On a second screen it sits above Mission Control's layer too (owner, 2026-11-19:
+        // swiping up must leave the output alone). Taking the screen over exclusively was tried
+        // and dropped: it switches Mission Control off for the whole Mac.
+        window.level = screen.isMain
+            ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 1)
+            : NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.assistiveTechHighWindow)))
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         window.backgroundColor = .black
         window.isOpaque = true
@@ -89,13 +91,6 @@ final class FullscreenOutput: ObservableObject {
         window.ignoresMouseEvents = true
         window.isReleasedWhenClosed = false
         window.title = "ParticleVJ output"
-        // A second screen is taken over for the output: Mission Control, Spaces and other
-        // windows leave it alone until it's released (turning it off, or quitting). The main
-        // screen never is, since the controls live there.
-        if !screen.isMain, CGDisplayCaptureWithOptions(screen.id, .noFill) == .success {
-            captured = screen.id
-            window.level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
-        }
         window.contentView = PreviewNSView(target: presenter.target, vsync: true)
         window.orderFrontRegardless()
         self.window = window
@@ -112,12 +107,7 @@ final class FullscreenOutput: ObservableObject {
         window?.contentView = nil   // the view publishes "no layer", so the presenter idles
         window = nil
         showing = nil
-        if let captured { CGDisplayRelease(captured) }
-        captured = nil
     }
-
-    /// For tests and diagnostics: the output screen is held exclusively.
-    var isScreenCaptured: Bool { captured != nil }
 
     private func screensChanged() {
         refreshScreens()
