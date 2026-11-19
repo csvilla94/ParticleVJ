@@ -183,6 +183,16 @@ private struct TargetRow: View {
             let reach = route.reach(base: base, param: param)
             RouteRangeEditor(route: route, param: param, base: base, reach: reach)
 
+            Toggle("Envelope (ADSR)", isOn: Binding(get: { route.envelope != nil },
+                                                    set: { on in update { $0.envelope = on ? ModEnvelope() : nil } }))
+                .toggleStyle(.checkbox)
+                .font(.caption)
+                .help("The source triggers an attack / decay / sustain / release curve, and the curve moves the control from From to To.")
+            if route.envelope != nil {
+                EnvelopeEditor(route: route)
+            }
+
+            if route.envelope == nil {
             HStack(spacing: 6) {
                 Picker("Curve", selection: Binding(get: { route.curve }, set: { v in update { $0.curve = v } })) {
                     ForEach(ModCurve.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -191,6 +201,7 @@ private struct TargetRow: View {
                 .fixedSize()
                 .help("Lin: as is. Exp: only strong signals move it. Log: small signals already move it. S: eases both ends.")
                 Spacer()
+            }
             }
             HStack(spacing: 6) {
                 Text("Smooth").font(.caption).foregroundStyle(.secondary)

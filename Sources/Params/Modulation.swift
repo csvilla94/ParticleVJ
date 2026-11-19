@@ -107,10 +107,12 @@ struct ModRoute: Identifiable, Codable, Hashable, Sendable {
     var top: Float?
     /// × the signal before it's mapped onto the range (1 = as is); the result stops at To.
     var intensity: Float = 1
+    /// ADSR (nil = off): the source triggers the envelope and the envelope moves the control.
+    var envelope: ModEnvelope?
 
     init(id: UUID = UUID(), source: ModSource, target: ParamID, depth: Float = 0.25, curve: ModCurve = .linear,
          smoothing: Float = 0.05, enabled: Bool = true, relative: Bool = false, top: Float? = nil,
-         intensity: Float = 1) {
+         intensity: Float = 1, envelope: ModEnvelope? = nil) {
         self.id = id
         self.source = source
         self.target = target
@@ -121,6 +123,7 @@ struct ModRoute: Identifiable, Codable, Hashable, Sendable {
         self.relative = relative
         self.top = top
         self.intensity = intensity
+        self.envelope = envelope
     }
 
     /// A new route as a range: from the slider's value (`base`) a quarter of the control's
@@ -150,6 +153,7 @@ struct ModRoute: Identifiable, Codable, Hashable, Sendable {
         relative = try c.decodeIfPresent(Bool.self, forKey: .relative) ?? false
         top = try c.decodeIfPresent(Float.self, forKey: .top)
         intensity = try c.decodeIfPresent(Float.self, forKey: .intensity) ?? 1
+        envelope = try c.decodeIfPresent(ModEnvelope.self, forKey: .envelope)
     }
 
     /// The most this route moves the target from `base`, in the target's units (old-style
@@ -227,6 +231,7 @@ final class ModMatrix: ObservableObject {
         next[i].smoothing = min(max(next[i].smoothing, 0), ModRoute.smoothingRange.upperBound)
         next[i].intensity = min(max(next[i].intensity, ModRoute.intensityRange.lowerBound), ModRoute.intensityRange.upperBound)
         if let top = next[i].top { next[i].top = min(max(top, 0), 1) }
+        next[i].envelope = next[i].envelope?.clamped()
         set(next)
     }
 
@@ -251,6 +256,7 @@ final class Modulator {
     private var span: [Float] = []
     private var lower: [Float] = []
     private var smoothed: [Float] = []
+    private var envelopes: [EnvelopeState] = []
     /// Offset per parameter index this frame, in the parameter's units (empty: no routes).
     private(set) var offsets: [Float] = []
 
@@ -264,6 +270,8 @@ final class Modulator {
     func setRoutes(_ new: [ModRoute]) {
         var previous: [UUID: Float] = [:]
         for (route, value) in zip(routes, smoothed) { previous[route.id] = value }
+        var previousEnv: [UUID: EnvelopeState] = [:]
+        for (route, state) in zip(routes, envelopes) { previousEnv[route.id] = state }
         routes = new
         targetIndex = new.map { ParameterRegistry.index(of: $0.target) }
         span = new.map {
@@ -272,6 +280,7 @@ final class Modulator {
         }
         lower = new.map { ParameterRegistry.definition($0.target).range.lowerBound }
         smoothed = new.map { previous[$0.id] ?? 0 }
+        envelopes = new.map { previousEnv[$0.id] ?? EnvelopeState() }
         offsets = new.isEmpty ? [] : [Float](repeating: 0, count: ParameterRegistry.definitions.count)
     }
 
@@ -285,19 +294,27 @@ final class Modulator {
         guard !routes.isEmpty else { return base }
         for i in offsets.indices { offsets[i] = 0 }
         for (i, route) in routes.enumerated() {
-            let x = route.source.value(inputs)
+            var x = route.source.value(inputs)
+            if let env = route.envelope {
+                // The envelope replaces the signal (0…1); an LFO counts low = 0, high = 1.
+                let unit = route.source.isBipolar ? (x + 1) / 2 : x
+                x = envelopes[i].step(env, x: unit, dt: dt)
+                if route.source.isBipolar { x = x * 2 - 1 }   // back to −1…1 for the paths below
+            }
+            // The envelope already shapes the motion, so the curve only applies without one.
+            let curve = route.envelope == nil ? route.curve : .linear
             let target: Float
             if !route.enabled {
                 target = 0
             } else if let top = route.top {
                 // A range: From (the slider) toward To, by the signal × Intensity.
                 let unit = route.source.isBipolar ? (x + 1) / 2 : x
-                let s = ModRoute.rangeSignal(unit, curve: route.curve, intensity: route.intensity)
+                let s = ModRoute.rangeSignal(unit, curve: curve, intensity: route.intensity)
                 let to = lower[i] + min(max(top, 0), 1) * span[i]
                 target = s * (to - base.value(at: targetIndex[i]))
             } else {
                 // Old-style: curves shape the magnitude; a bipolar (LFO) source keeps its sign.
-                let shaped = min(route.curve.apply(abs(x)) * max(route.intensity, 0), 1) * (x < 0 ? -1 : 1)
+                let shaped = min(curve.apply(abs(x)) * max(route.intensity, 0), 1) * (x < 0 ? -1 : 1)
                 let reach = route.relative ? abs(base.value(at: targetIndex[i])) : span[i]
                 target = shaped * route.depth * reach
             }

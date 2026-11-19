@@ -313,7 +313,8 @@ struct ModGraphContent: View {
     /// cables keep "+25%".
     private func pillLabel(_ route: ModRoute) -> String {
         let param = ParameterRegistry.definition(route.target)
-        let gain = route.intensity > 1.05 ? String(format: " ×%.1f", route.intensity) : ""
+        let gain = (route.intensity > 1.05 ? String(format: " ×%.1f", route.intensity) : "")
+            + (route.envelope != nil ? " ADSR" : "")
         guard route.isRange else { return String(format: "%+.0f%%", route.depth * 100) + gain }
         let from = param.normalized(registry.value(route.target))
         return String(format: "%.0f→%.0f%%", from * 100, toNormalized(route) * 100) + gain
@@ -568,6 +569,7 @@ private struct RouteInspector: View {
     let close: () -> Void
     @EnvironmentObject private var modMatrix: ModMatrix
     @EnvironmentObject private var registry: ParameterRegistry
+    @State private var editingEnvelope = false
 
     private func update(_ change: @escaping (inout ModRoute) -> Void) { modMatrix.update(route.id, change) }
 
@@ -581,12 +583,23 @@ private struct RouteInspector: View {
             let base = registry.value(route.target)
             RouteRangeEditor(route: route, param: param, base: base,
                              reach: route.reach(base: base, param: param), compact: true)
-            Picker("Curve", selection: Binding(get: { route.curve }, set: { v in update { $0.curve = v } })) {
-                ForEach(ModCurve.allCases, id: \.self) { Text($0.label).tag($0) }
+            Toggle("ADSR", isOn: Binding(get: { route.envelope != nil },
+                                         set: { on in update { $0.envelope = on ? ModEnvelope() : nil } }))
+                .toggleStyle(.checkbox)
+            if route.envelope != nil {
+                Button("Edit curve…") { editingEnvelope = true }
+                    .popover(isPresented: $editingEnvelope) {
+                        EnvelopeEditor(route: route).padding(12).frame(width: 360)
+                            .environmentObject(modMatrix)
+                    }
+            } else {
+                Picker("Curve", selection: Binding(get: { route.curve }, set: { v in update { $0.curve = v } })) {
+                    ForEach(ModCurve.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
             HStack(spacing: 6) {
                 Text("Smoothing")
                 Slider(value: Binding(get: { route.smoothing }, set: { v in update { $0.smoothing = v } }),
