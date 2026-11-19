@@ -54,3 +54,24 @@ final class PanicTests: XCTestCase {
         XCTAssertNil(presets.safe)
     }
 }
+
+/// Presets added outside the app appear in the list by themselves (owner, 2026-11-19).
+@MainActor
+final class PresetFolderWatchTests: XCTestCase {
+    func testAFileDroppedInShowsUp() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "watch." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { try? FileManager.default.removeItem(at: dir); defaults.removePersistentDomain(forName: suite) }
+        let registry = ParameterRegistry()
+        let store = PresetStore(registry: registry, modMatrix: ModMatrix(defaults: defaults), directory: dir, defaults: defaults)
+        store.save(as: "First")
+        let copy = dir.appendingPathComponent("Second.json")
+        try FileManager.default.copyItem(at: dir.appendingPathComponent("First.json"), to: copy)
+        let deadline = Date().addingTimeInterval(3)
+        while !store.names.contains("Second"), Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertEqual(store.names, ["First", "Second"])
+    }
+}

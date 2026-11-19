@@ -58,6 +58,10 @@ final class PresetStore: ObservableObject {
     var tempoBPM: () -> Double = { 0 }
     /// Counts loads, so a delayed route switch from an older morph is skipped.
     private var loadCount = 0
+    /// Watches the presets folder, so files added or removed outside the app (Finder, a copy
+    /// from the other laptop, presets made by Claude) show up at once (owner, 2026-11-19:
+    /// "can't find the presets").
+    private var folderWatch: DispatchSourceFileSystemObject?
 
     nonisolated static let defaultDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("ParticleVJ/Presets", isDirectory: true)
@@ -79,6 +83,18 @@ final class PresetStore: ObservableObject {
             currentPreset = try? read(name)
         }
         if let name = defaults.string(forKey: Self.safeKey), names.contains(name) { safe = name }
+        watchFolder()
+    }
+
+    private func watchFolder() {
+        let fd = open(directory.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete],
+                                                               queue: .main)
+        source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.refresh() } }
+        source.setCancelHandler { close(fd) }
+        source.resume()
+        folderWatch = source
     }
 
     /// Makes `name` the safe preset (nil clears it).
