@@ -169,6 +169,10 @@ final class YouTubeController: NSObject, ObservableObject, WKScriptMessageHandle
         let inWindow = webView.convert(inView, to: nil)   // window base: origin bottom-left
         let rect = CGRect(x: inWindow.minX, y: window.frame.height - inWindow.maxY,
                           width: inWindow.width, height: inWindow.height).integral
+        if ProcessInfo.processInfo.environment["PVJ_CAPTURE_DEBUG"] != nil, rect != videoRect {
+            FileHandle.standardError.write(Data(String(format: "capture %.3f: crop → %@\n",
+                FrameClock.seconds(ticks: FrameClock.now()), NSStringFromRect(rect)).utf8))
+        }
         videoRect = rect
         // Another window was picked from Source → Window since: that capture isn't ours.
         if active, capture.capturing?.id != CGWindowID(window.windowNumber) { active = false; wantsSource = false }

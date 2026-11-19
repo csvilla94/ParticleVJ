@@ -19,11 +19,42 @@ final class WindowCaptureSource: NSObject, VideoSource, SCStreamOutput, @uncheck
         return frame.buffer
     }
 
+    /// `PVJ_CAPTURE_DEBUG=1`: logs size changes and sudden brightness jumps of captured frames.
+    private static let debug = ProcessInfo.processInfo.environment["PVJ_CAPTURE_DEBUG"] != nil
+    private var debugSize = CGSize.zero
+    private var debugLuma: Float = -1
+
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, sampleBuffer.isValid, Self.isComplete(sampleBuffer),
               let buffer = sampleBuffer.imageBuffer else { return }
+        if Self.debug { debugLog(buffer) }
         serial &+= 1
         latest.set((buffer, serial))
+    }
+
+    private func debugLog(_ buffer: CVPixelBuffer) {
+        let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer)
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return }
+        let row = CVPixelBufferGetBytesPerRow(buffer)
+        var sum: Float = 0
+        for y in stride(from: h / 16, to: h, by: max(h / 8, 1)) {
+            for x in stride(from: w / 16, to: w, by: max(w / 8, 1)) {
+                let p = (base + y * row + x * 4).assumingMemoryBound(to: UInt8.self)
+                sum += (Float(p[0]) + Float(p[1]) + Float(p[2])) / 765
+            }
+        }
+        let luma = sum / 64
+        let t = String(format: "%.3f", FrameClock.seconds(ticks: FrameClock.now()))
+        if CGSize(width: w, height: h) != debugSize {
+            FileHandle.standardError.write(Data("capture \(t): size \(w)x\(h)\n".utf8))
+            debugSize = CGSize(width: w, height: h)
+        }
+        if debugLuma >= 0, abs(luma - debugLuma) > 0.25 {
+            FileHandle.standardError.write(Data(String(format: "capture %@: brightness jump %.2f → %.2f\n", t, debugLuma, luma).utf8))
+        }
+        debugLuma = luma
     }
 
     /// ScreenCaptureKit also sends "idle" frames (nothing changed) without new content.

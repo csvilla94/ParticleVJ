@@ -82,3 +82,15 @@ final class ParticleMixTests: XCTestCase {
         XCTAssertTrue(ParamPanel.matches("dry").isEmpty == false || ParamPanel.matches("particles").contains { $0.ids.contains(.particleMix) })
     }
 }
+
+/// 16-bar sync (owner request, 2026-11-19).
+final class SixteenBarTests: XCTestCase {
+    func testLFOOrbitAndMorphOfferSixteenBars() {
+        for id in [LFOBank.divisionID(2), ParamID.cameraLFODivision, .morphDivision] {
+            let p = ParameterRegistry.definition(id)
+            XCTAssertEqual(p.sanitize(64), 64, id.rawValue)
+            guard case .choice(let options) = p.kind else { return XCTFail(id.rawValue) }
+            XCTAssertTrue(options.contains { $0.value == 64 && $0.label == "16 bars" })
+        }
+    }
+}

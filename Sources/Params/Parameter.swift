@@ -565,7 +565,7 @@ extension Parameter {
         // a number of beats when synced to the tempo. Not part of a preset.
         Parameter(.morphTime, name: "Morph time", range: 0...30, default: 0, unit: .seconds, modulatable: false),
         Parameter(.morphSync, name: "Sync to beat", range: 0...1, default: 0, modulatable: false, kind: .toggle),
-        Parameter(.morphDivision, name: "Morph over", range: 0.25...32, default: 4, modulatable: false,
+        Parameter(.morphDivision, name: "Morph over", range: 0.25...64, default: 4, modulatable: false,
                   kind: .choice(BeatDivision.choices)),
         // Turntable (M3.4, reference 3): the camera keeps circling the frame, degrees per second.
         Parameter(.cameraTurntable, name: "Turntable", range: -90...90, default: 0, unit: .degrees, modulatable: true),
@@ -578,7 +578,7 @@ extension Parameter {
                   kind: .choice(LFOShape.orbitShapes.map { ParamChoice(value: $0.rawValue, label: $0.label) })),
         // Orbit locked to the beat: one circle per division (e.g. 4 bars) instead of Orbit rate.
         Parameter(.cameraLFOSync, name: "Orbit sync", range: 0...1, default: 0, modulatable: false, kind: .toggle),
-        Parameter(.cameraLFODivision, name: "Orbit every", range: 0.25...32, default: 16, modulatable: false,
+        Parameter(.cameraLFODivision, name: "Orbit every", range: 0.25...64, default: 16, modulatable: false,
                   kind: .choice(BeatDivision.choices)),
         // Spins the image around the middle of the screen (e.g. Low level → Roll).
         Parameter(.cameraRoll, name: "Roll", range: -180...180, default: 0, unit: .degrees, modulatable: true),
@@ -617,7 +617,7 @@ extension Parameter {
                   kind: .choice(LFOShape.allCases.map { ParamChoice(value: $0.rawValue, label: $0.label) })),
         // Locked to the beat: one cycle per division instead of Rate.
         Parameter(LFOBank.syncID(i), name: "Sync", range: 0...1, default: 0, modulatable: false, kind: .toggle),
-        Parameter(LFOBank.divisionID(i), name: "Every", range: 0.25...32, default: 4, modulatable: false,
+        Parameter(LFOBank.divisionID(i), name: "Every", range: 0.25...64, default: 4, modulatable: false,
                   kind: .choice(BeatDivision.choices)),
     ] }
 }
@@ -676,6 +676,7 @@ enum BeatDivision {
         ParamChoice(value: 1, label: "1/4"), ParamChoice(value: 2, label: "1/2"),
         ParamChoice(value: 4, label: "1 bar"), ParamChoice(value: 8, label: "2 bars"),
         ParamChoice(value: 16, label: "4 bars"), ParamChoice(value: 32, label: "8 bars"),
+        ParamChoice(value: 64, label: "16 bars"),   // owner request, 2026-11-19
     ]
 }
 
