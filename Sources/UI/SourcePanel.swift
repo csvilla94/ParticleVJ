@@ -60,7 +60,7 @@ struct SourcePanel: View {
                         Label("Window", systemImage: "macwindow")
                     }
                     .fixedSize()
-                    .help("Use a live window as the source, e.g. a browser playing a YouTube playlist (use the video's full-screen or theater mode so only the video shows)")
+                    .help("Use a live window as the source, e.g. Ableton or a browser. Region… then picks just part of it.")
                     .simultaneousGesture(TapGesture().onEnded { Task { await capture.refresh() } })
                 }
                 if let error = capture.error {
@@ -70,6 +70,8 @@ struct SourcePanel: View {
                     Button("Open Screen Recording settings…") { WindowCapture.openPrivacySettings() }
                         .font(.caption)
                 }
+
+                CaptureRegionControls()
 
                 if let error = player.errorMessage {
                     Text(error).font(.caption).foregroundStyle(.red)
@@ -118,7 +120,8 @@ struct SourcePanel: View {
     private func startCapture(_ window: WindowCapture.Window) {
         Task {
             if let source = await capture.start(window) {
-                player.showLive(source, name: window.label, width: Int(window.size.width), height: Int(window.size.height))
+                let size = capture.capturing?.size ?? window.size
+                player.showLive(source, name: window.label, width: Int(size.width), height: Int(size.height))
             }
         }
     }

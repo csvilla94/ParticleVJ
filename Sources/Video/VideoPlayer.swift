@@ -93,6 +93,13 @@ final class VideoPlayer: ObservableObject {
         currentTime = 0
     }
 
+    /// A live capture's picture changed size (a new crop region).
+    func liveResized(width: Int, height: Int) {
+        guard info?.isLive == true else { return }
+        info?.width = width
+        info?.height = height
+    }
+
     private func leaveLive() {
         if info?.isLive == true { onLeaveLive?() }
     }

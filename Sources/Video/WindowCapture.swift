@@ -129,13 +129,68 @@ final class WindowCapture: NSObject, ObservableObject, SCStreamDelegate {
     }
 
     /// Starts capturing a window; returns the source for the render thread (nil on failure).
+    /// The region last picked for that app (e.g. a part of Ableton) is used again.
     func start(_ window: Window) async -> WindowCaptureSource? {
         await stop()
         guard let scWindow = scWindows[window.id] else {
             error = "That window has closed."
             return nil
         }
-        return await capture(scWindow, crop: nil, as: window)
+        let crop = Self.savedRegion(app: window.app).map { Self.points($0, in: scWindow.frame.size) }
+        return await capture(scWindow, crop: crop, as: window)
+    }
+
+    // MARK: Regions (owner request, 2026-11-27: "screen read Ableton", part of a window)
+
+    /// The part being captured, as a share of the window (top-left origin), nil for all of it.
+    @Published private(set) var region: CGRect?
+
+    nonisolated private static func regionKey(_ app: String) -> String { "capture.region.\(app)" }
+
+    /// The region remembered for an app (shares of its window), if any.
+    nonisolated static func savedRegion(app: String, defaults: UserDefaults = .standard) -> CGRect? {
+        guard let a = defaults.array(forKey: regionKey(app)) as? [Double], a.count == 4 else { return nil }
+        let r = CGRect(x: a[0], y: a[1], width: a[2], height: a[3])
+        return r.width > 0.01 && r.height > 0.01 ? r : nil
+    }
+
+    nonisolated static func saveRegion(_ region: CGRect?, app: String, defaults: UserDefaults = .standard) {
+        if let r = region {
+            defaults.set([r.minX, r.minY, r.width, r.height].map(Double.init), forKey: regionKey(app))
+        } else {
+            defaults.removeObject(forKey: regionKey(app))
+        }
+    }
+
+    /// Shares of a window → window points, whole points, at least 16 × 16.
+    nonisolated static func points(_ region: CGRect, in size: CGSize) -> CGRect {
+        let r = CGRect(x: region.minX * size.width, y: region.minY * size.height,
+                       width: region.width * size.width, height: region.height * size.height).integral
+        return CGRect(x: r.minX, y: r.minY, width: max(r.width, 16), height: max(r.height, 16))
+    }
+
+    /// Captures only `region` of the window being captured (nil: all of it), and remembers it
+    /// for that app. Returns the new picture size in points.
+    @discardableResult
+    func setRegion(_ region: CGRect?) async -> CGSize? {
+        guard let capturing, let windowSize = capturedWindowSize else { return nil }
+        Self.saveRegion(region, app: capturing.app)
+        let crop = region.map { Self.points($0, in: windowSize) }
+        await applyCrop(crop)
+        self.region = region
+        return crop?.size ?? windowSize
+    }
+
+    /// A still of the window being captured, for picking a region.
+    func snapshot() async -> CGImage? {
+        guard let id = capturing?.id else { return nil }
+        guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true),
+              let scWindow = content.windows.first(where: { $0.windowID == id }) else { return nil }
+        let filter = SCContentFilter(desktopIndependentWindow: scWindow)
+        let config = Self.configuration(size: scWindow.frame.size, scale: CGFloat(filter.pointPixelScale), crop: nil)
+        config.showsCursor = false
+        capturedWindowSize = scWindow.frame.size
+        return try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
     /// Part of one of ParticleVJ's own windows (the YouTube window's video), `crop` in window
@@ -158,15 +213,23 @@ final class WindowCapture: NSObject, ObservableObject, SCStreamDelegate {
                              as: Window(id: windowNumber, app: "ParticleVJ", title: label, size: crop.size))
     }
 
-    /// Moves the captured part of the window (own-window captures only).
+    /// Moves the captured part of the window (the YouTube window follows its video this way).
     func updateCrop(_ crop: CGRect) async {
-        guard let stream, let scale = cropScale, crop.width >= 16, crop.height >= 16 else { return }
-        try? await stream.updateConfiguration(Self.configuration(size: crop.size, scale: scale, crop: crop))
-        capturing = capturing.map { Window(id: $0.id, app: $0.app, title: $0.title, size: crop.size) }
+        guard crop.width >= 16, crop.height >= 16 else { return }
+        await applyCrop(crop)
     }
 
-    /// Points-to-pixels of the cropped window being captured (nil for a whole window).
-    private var cropScale: CGFloat?
+    /// Captures `crop` (window points from the top-left), or the whole window for nil.
+    private func applyCrop(_ crop: CGRect?) async {
+        guard let stream, let scale = captureScale, let windowSize = capturedWindowSize else { return }
+        let size = crop?.size ?? windowSize
+        try? await stream.updateConfiguration(Self.configuration(size: size, scale: scale, crop: crop))
+        capturing = capturing.map { Window(id: $0.id, app: $0.app, title: $0.title, size: size) }
+    }
+
+    /// Points-to-pixels and point size of the window being captured.
+    private var captureScale: CGFloat?
+    private var capturedWindowSize: CGSize?
 
     private static func configuration(size: CGSize, scale: CGFloat, crop: CGRect?) -> SCStreamConfiguration {
         let config = SCStreamConfiguration()
@@ -188,7 +251,8 @@ final class WindowCapture: NSObject, ObservableObject, SCStreamDelegate {
         let filter = SCContentFilter(desktopIndependentWindow: scWindow)
         let scale = CGFloat(filter.pointPixelScale)
         let config = Self.configuration(size: crop?.size ?? scWindow.frame.size, scale: scale, crop: crop)
-        cropScale = crop == nil ? nil : scale
+        captureScale = scale
+        capturedWindowSize = scWindow.frame.size
 
         let source = WindowCaptureSource()
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
@@ -201,7 +265,9 @@ final class WindowCapture: NSObject, ObservableObject, SCStreamDelegate {
         }
         self.stream = stream
         self.source = source
-        capturing = window
+        capturing = Window(id: window.id, app: window.app, title: window.title,
+                           size: crop?.size ?? scWindow.frame.size)
+        region = window.app == "ParticleVJ" ? nil : Self.savedRegion(app: window.app)
         error = nil
         return source
     }
@@ -211,6 +277,7 @@ final class WindowCapture: NSObject, ObservableObject, SCStreamDelegate {
         self.stream = nil
         source = nil
         capturing = nil
+        region = nil
         try? await stream.stopCapture()
     }
 
