@@ -42,7 +42,7 @@ LFO speed/shape live in "parameters" (lfo.N.rate, lfo.N.shape, lfo.N.sync, lfo.N
 THE PRESET FILE (what I'll ask you to export)
 One JSON object, nothing else:
 { "formatVersion": 1, "name": "<name>", "savedAt": "<ISO-8601 UTC, e.g. 2026-11-30T12:00:00Z>", "parameters": { "<id>": <number>, ... }, "routes": [ <route>, ... ] }
-Rules: use only ids from the list below; keep every value inside its range; for choice/toggle controls use exactly one of the listed numbers; any id you leave out stays at its default, so include only what you change plus anything the look depends on; numbers only (no strings, no units); routes may be an empty array.
+Loading keeps my source and output resolution / frame rate / alpha, but every other listed id is set: ids you leave out return to their defaults, including tempo.* (tempo mode) and audio.* (band calibration), so only include those when the look truly needs them. Rules: use only ids from the list below; keep every value inside its range; for choice/toggle controls use exactly one of the listed numbers; any id you leave out stays at its default, so include only what you change plus anything the look depends on; numbers only (no strings, no units); routes may be an empty array.
 
 EXAMPLE (valid)
 {
@@ -318,4 +318,4 @@ Using your analysis of the video and the ParticleVJ briefing, export a ParticleV
 
 Tips:
 - If something looks off, tell ChatGPT what you see ("too much depth on kicks", "colors too saturated") and ask for **a new version with a new name**. Then you keep both.
-- Presets don't change your output settings (resolution, frame rate, alpha) or tempo-detection settings.
+- Loading a preset keeps the source and the output settings (resolution, frame rate, alpha). It **does** set the tempo controls (`tempo.*`) and the audio band calibration (`audio.*`): any of them the file leaves out go back to their defaults, e.g. Tempo → Mode returns to Detect. Checked against `PresetStore.load` on 2026-11-30.
