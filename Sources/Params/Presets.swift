@@ -15,7 +15,7 @@ struct Preset: Codable, Equatable {
     var routes: [ModRoute]
 
     /// Rig settings, not part of a look: recalling a preset never changes what Resolume
-    /// receives (size, rate, alpha) or the test signal.
+    /// receives (size, rate, alpha), the test signal, or the tempo settings.
     static func isIncluded(_ id: ParamID) -> Bool {
         switch id {
         case .outputTargetFPS, .outputResolution, .outputCustomWidth, .outputCustomHeight, .outputAlpha:
@@ -24,7 +24,9 @@ struct Preset: Codable, Equatable {
         case .flickerBlackout:
             return false
         default:
-            return !["test", "morph", "governor", "show"].contains(id.group)
+            // Tempo (Detect / Manual / MIDI clock, BPM, range) is how the rig follows the music,
+            // not a look: loading a preset keeps it (owner request, 2026-11-30).
+            return !["test", "morph", "governor", "show", "tempo"].contains(id.group)
         }
     }
 

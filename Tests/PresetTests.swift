@@ -132,4 +132,22 @@ final class PresetTests: XCTestCase {
         XCTAssertEqual(matrix.routes.map(\.source), [.lowHit])
         XCTAssertEqual(HalloweenPalettes.all[5].name, "Ashen")
     }
+
+    /// Loading a preset keeps the tempo settings (owner request, 2026-11-30), even from a file
+    /// saved before that, which still lists them.
+    @MainActor
+    func testLoadingKeepsTempoSettings() throws {
+        for id in ParamID.allCases where id.group == "tempo" { XCTAssertFalse(Preset.isIncluded(id), id.rawValue) }
+        let defaults = UserDefaults(suiteName: "TempoKept-\(UUID().uuidString)")!
+        let registry = ParameterRegistry()
+        let store = PresetStore(registry: registry, modMatrix: ModMatrix(defaults: defaults), directory: dir, defaults: defaults)
+        let old = #"{"formatVersion":1,"name":"Old","savedAt":"2026-11-01T00:00:00Z","parameters":{"tempo.mode":0,"tempo.manualBPM":120,"camera.yaw":12},"routes":[]}"#
+        try Data(old.utf8).write(to: dir.appendingPathComponent("Old.json"))
+        registry.set([.tempoMode: 2, .tempoManualBPM: 172, .tempoMinBPM: 100])
+        store.load("Old", morph: false)
+        XCTAssertEqual(registry.value(.tempoMode), 2, "MIDI clock stays")
+        XCTAssertEqual(registry.value(.tempoManualBPM), 172)
+        XCTAssertEqual(registry.value(.tempoMinBPM), 100)
+        XCTAssertEqual(registry.value(.cameraYaw), 12, "the look still loads")
+    }
 }
