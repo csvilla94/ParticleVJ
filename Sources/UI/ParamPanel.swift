@@ -562,15 +562,32 @@ struct ParamControl: View {
                 .fixedSize()
             }
         case .choice(let options):
-            VStack(alignment: .leading, spacing: 4) {
-                Text(param.name)
-                Picker(param.name, selection: $value) {
-                    ForEach(options, id: \.self) { option in
-                        Text(option.label).tag(option.value)
+            // Segmented when the labels fit the column, otherwise a menu: a segmented control
+            // never shrinks below its labels, and one too wide pushed the whole panel over the
+            // preview and off the window (owner, 2026-12-05).
+            ViewThatFits(in: .horizontal) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(param.name)
+                    Picker(param.name, selection: $value) {
+                        ForEach(options, id: \.self) { option in
+                            Text(option.label).tag(option.value)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                HStack {
+                    Text(param.name)
+                    Spacer()
+                    Picker(param.name, selection: $value) {
+                        ForEach(options, id: \.self) { option in
+                            Text(option.label).tag(option.value)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
             }
         }
     }

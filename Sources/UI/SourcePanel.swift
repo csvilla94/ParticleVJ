@@ -39,6 +39,8 @@ struct SourcePanel: View {
 
     /// Open / close, what's loaded, and playback.
     @ViewBuilder private var source: some View {
+                // Two rows: Open / Close, then the live sources. On one row the three didn't fit
+                // the column and Open… was squeezed to a sliver (owner, 2026-12-05).
                 HStack {
                     Button("Open…") { importing = true }
                         .keyboardShortcut("o")
@@ -46,6 +48,8 @@ struct SourcePanel: View {
                         Button("Close") { player.close() }
                     }
                     Spacer()
+                }
+                HStack {
                     YouTubeSourceButton()
                     Menu {
                         if capture.windows.isEmpty {
